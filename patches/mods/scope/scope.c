@@ -8,8 +8,9 @@
  *        exits at the full band; Exit (0x0E) exits; PTT exits (radio restored) and then transmits.
  * Screen (160x128, screen_id SCOPE_ID = 0x22, see the define for why exactly that value):
  *        y 0-15 span (or exact frequency at the finest level), y 16-43 spectrum of the latest
- *        sweep with cursor and zoom bracket, line at y 45, y 48-111 waterfall (64 sweeps, newest on
- *        top), y 112-127 cursor frequency, dB and speed.
+ *        sweep with cursor and zoom bracket, line at y 45, y 48-111 waterfall (newest on top: 64
+ *        sweeps, or 32 drawn 2 px tall at 160 measurements per row), y 112-127 cursor frequency,
+ *        dB and speed.
  *
  * Hooks (task_p10_keys_ui, task_p12_display): bl ui_key_handler -> scope_key, bl ptt_press ->
  * scope_ptt, bl ui_render -> scope_render. Each passes through to stock unless the scope is open.
@@ -53,7 +54,10 @@ _Static_assert(SCOPE_ID <= 0x22 && SCOPE_ID != 0x13 && SCOPE_ID != 0x21, "screen
 #define CYC_PER_MS 120000u       /* SYSCLK 120 MHz (DWT cycle counter) */
 #define SPEEDS     4             /* row = COLS >> speed measurements; Up/Down change it */
 #define COLS       160
-#define ROWS       64
+#define ROWS       64            /* waterfall height in pixels */
+#define WF_BYTES   2560          /* history: one 4-bit level per MEASUREMENT (COLS >> speed per row) */
+#define STACK_W    384           /* scan task, 1.5 KB: the STOP path runs stock chan_apply here (static
+                                    worst case ~800 bytes plus exception frames) */
 #define WF_Y       48
 #define SP_Y       16
 #define SP_H       28            /* spectrum y 16..43, separator line y 45 */
@@ -84,12 +88,11 @@ struct state {
     volatile uint32_t tune;       /* != 0: tune the main VFO here on exit */
     uint32_t row_gen, rows_done, v30;
     int32_t  floor;               /* dB, smoothed noise floor (x4) */
-    uint8_t  cur[COLS];           /* latest sweep, dB (0 = no data) */
-    uint8_t  peak[COLS];
-    uint8_t  hist[ROWS][COLS / 2];/* 4-bit palette indices, ring, newest at head */
-    uint32_t stack[512] __attribute__((aligned(8)));  /* 2 KB: exit runs the stock chan_apply chain here */
+    uint8_t  cur[COLS];           /* latest sweep, dB (0 = no data); peak-held at coarse zoom */
+    uint8_t  hist[WF_BYTES];      /* 4-bit palette indices, ring of rows_of(wf_speed) rows, newest at head */
+    uint32_t stack[STACK_W] __attribute__((aligned(8)));
     volatile uint8_t speed;       /* 0..SPEEDS-1: each measurement covers 1 << speed columns */
-    uint8_t  pad;
+    uint8_t  wf_speed;            /* the speed hist[] is laid out for (scan task, follows speed on a new view) */
     uint16_t v5a;                 /* stock 0x5A (RSSI averaging), restored on exit */
     uint8_t  fl_ring[FLOOR_N];    /* last raw final readings (not peak-held): the adaptive dwell's floor */
     uint8_t  fl_n, fl_i;          /* fill count (reset on open and every new view), next slot */
@@ -101,8 +104,8 @@ _Static_assert(sizeof(struct state) <= MOD_RAM_SIZE, "struct state doesn't fit t
 /* layout pinned for patches/mods/scope/mod.py (test reads the state by offset) */
 _Static_assert(__builtin_offsetof(struct state, gen) == 16 && __builtin_offsetof(struct state, start) == 20 &&
                __builtin_offsetof(struct state, tune) == 36 && __builtin_offsetof(struct state, cur) == 56 &&
-               __builtin_offsetof(struct state, hist) == 376 && __builtin_offsetof(struct state, stack) == 5496 &&
-               __builtin_offsetof(struct state, speed) == 7544,
+               __builtin_offsetof(struct state, hist) == 216 && __builtin_offsetof(struct state, stack) == 2776 &&
+               __builtin_offsetof(struct state, speed) == 4312,
                "struct state layout changed: update mod.py");
 
 static const uint16_t PAL[16] = {
@@ -132,6 +135,12 @@ static uint32_t col_of(uint32_t f)
     uint32_t c = (f - S->start) * COLS / S->span;
     return c >= COLS ? COLS - 1 : c;
 }
+
+/* History layout: a row holds COLS >> sp nibbles. At sp 0 only 32 rows fit, drawn 2 px tall: a row
+ * takes twice as long to scan there, so the waterfall covers the same time as at sp 1. */
+static uint32_t row_bytes(uint32_t sp) { return (COLS / 2) >> sp; }
+static uint32_t rows_of(uint32_t sp) { return sp ? ROWS : WF_BYTES / (COLS / 2); }
+_Static_assert((COLS / 4) * ROWS <= WF_BYTES, "history too small for 64 rows at speed 1");
 
 static uint32_t level_of(uint32_t db)
 {
@@ -248,11 +257,13 @@ static void draw_spectrum(void)
 
 static void draw_waterfall(void)
 {
+    uint32_t sp = S->wf_speed, rows = rows_of(sp), tall = sp == 0;
     px_begin(0, WF_Y, COLS - 1, WF_Y + ROWS - 1);
     for (uint32_t c = 0; c < COLS; c++) {
+        uint32_t k = c >> sp;
         for (uint32_t i = 0; i < ROWS; i++) {
-            uint32_t r = (S->head + ROWS - i) % ROWS;
-            uint32_t v = i < S->nrows ? (S->hist[r][c >> 1] >> ((c & 1) * 4)) & 15 : 0;
+            uint32_t age = i >> tall, r = (S->head + rows - age) % rows;
+            uint32_t v = age < S->nrows ? (S->hist[r * row_bytes(sp) + (k >> 1)] >> ((k & 1) * 4)) & 15 : 0;
             px(PAL[v]);
         }
     }
@@ -420,15 +431,11 @@ static uint32_t measure(uint32_t f)
         return 0;
     /* Only the scope writes AGC_33, so anything else here means the stock RF path re-entered while
      * open (task_p7 rf_cmd_apply_lo: a key, a popup, the squelch machinery) and reloaded a channel
-     * profile. Its slow AGC + 25k gain make every RSSI read high, then the floor tracker eats the
-     * jump and the whole band goes dark: re-arm, and re-converge the display from scratch. */
+     * profile. Its slow AGC + 25k gain make every RSSI read high: re-arm and drop this measurement.
+     * The history stays (it was measured before the reload); only the raw floor starts over. */
     if (agc != AGC_33) {
         chip_setup();
         S->fl_n = 0;
-        S->rows_done = 0;
-        S->nrows = 0;
-        for (int c = 0; c < COLS; c++) { S->cur[c] = 0; S->peak[c] = 0; }
-        S->dirty |= D_ROW;
         return 0;
     }
     uint32_t fl = raw_floor();
@@ -456,13 +463,14 @@ static void finish_row(void)
         while (fl < 127 && k + hist[fl] <= want) k += hist[fl++];
         S->floor = S->rows_done ? (S->floor * 3 + (int32_t)fl * 4) / 4 : (int32_t)fl * 4;
     }
-    uint32_t h = (S->head + 1) % ROWS;
-    for (int c = 0; c < COLS; c += 2) {
-        uint32_t l0 = S->cur[c] ? level_of(S->cur[c]) : 0, l1 = S->cur[c + 1] ? level_of(S->cur[c + 1]) : 0;
-        S->hist[h][c >> 1] = (uint8_t)(l0 | l1 << 4);
+    uint32_t sp = S->wf_speed, rows = rows_of(sp), h = (S->head + 1) % rows;
+    uint8_t *row = &S->hist[h * row_bytes(sp)];
+    for (uint32_t k = 0; k < (COLS >> sp); k += 2) {  /* one column per measurement: the rest repeat it */
+        uint32_t a = S->cur[k << sp], b = S->cur[(k + 1) << sp];
+        row[k >> 1] = (uint8_t)((a ? level_of(a) : 0) | (b ? level_of(b) : 0) << 4);
     }
     S->head = (uint8_t)h;
-    if (S->nrows < ROWS) S->nrows++;
+    if (S->nrows < rows) S->nrows++;
     S->rows_done++;
     S->dirty |= D_ROW;
     app_event_post(POST_BIT);
@@ -477,12 +485,14 @@ void scope_scan_step(void)
         S->row_gen = g;
         S->fl_n = 0;                              /* and a fresh floor for the adaptive dwell */
         S->col = 0;
-        S->nrows = 0;
+        S->nrows = 0;                             /* before the layout changes: p12 may preempt here */
+        S->head = 0;
+        S->wf_speed = S->speed;
         S->rows_done = 0;
-        for (int c = 0; c < COLS; c++) { S->cur[c] = 0; S->peak[c] = 0; }
+        for (int c = 0; c < COLS; c++) S->cur[c] = 0;
     }
     if (!S->acquired) acquire();
-    uint32_t st = 1u << S->speed, c = S->col, colw = S->span / COLS, k = colw * st / SLOT;
+    uint32_t st = 1u << S->wf_speed, c = S->col, colw = S->span / COLS, k = colw * st / SLOT;
     uint32_t f;
     if (S->span <= FINAL_SPAN || k <= 1) f = S->start + (S->span * (2 * c + st)) / (2 * COLS);
     else f = S->start + c * colw + ((S->rows_done * 7 + c / st) % k) * SLOT + SLOT / 2;
@@ -490,15 +500,13 @@ void scope_scan_step(void)
     if (S->gen != g) return;                      /* zoomed / speed changed meanwhile: drop */
     uint32_t v = db;
     if (S->span > FINAL_SPAN) {                   /* coarse: peak hold with decay */
-        uint32_t p = S->peak[c] > DECAY ? S->peak[c] - DECAY : 0;
+        uint32_t p = S->cur[c] > DECAY ? S->cur[c] - DECAY : 0;
         v = db > p ? db : p;
     } else if (!db) {
         v = S->cur[c];                            /* disturbed step: keep the last value */
     }
-    for (uint32_t i = c; i < c + st && i < COLS; i++) {
-        S->peak[i] = (uint8_t)v;
+    for (uint32_t i = c; i < c + st && i < COLS; i++)
         S->cur[i] = (uint8_t)v;
-    }
     if (S->cursor >= c && S->cursor < c + st) S->dirty |= D_CUR;
     S->col = (uint8_t)(c + st);
     if (S->col >= COLS) { S->col = 0; finish_row(); }
@@ -558,8 +566,10 @@ void scope_open(void)
     if (S->speed >= SPEEDS) S->speed = 1;          /* default 80 measurements per row; kept between opens */
     S->gen++;
     S->dirty = D_FULL;
-    if (OSTCBPrioTbl[SCAN_PRIO] == 0)
-        OSTaskCreate(scope_task, 0, &S->stack[511], SCAN_PRIO);
+    if (OSTCBPrioTbl[SCAN_PRIO] == 0) {
+        for (int i = 0; i < STACK_W; i++) S->stack[i] = 0xA5A5A5A5u;   /* high-water mark: hwtest.py */
+        OSTaskCreate(scope_task, 0, &S->stack[STACK_W - 1], SCAN_PRIO);
+    }
     screen_id = SCOPE_ID;
     S->state = ST_RUN;
     app_event_post(0x80000000u | POST_BIT);

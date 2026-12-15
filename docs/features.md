@@ -10,7 +10,7 @@ for short and long presses alike. Do this on the radio itself: the CPS key list 
 
 From the standby screen press that key. You get a waterfall of whichever band you're on (VHF, the 220 band or UHF).
 - Knob moves the cursor; spin it faster to move faster (up to 8 columns per click), slow down for single steps
-- Up/Down change the waterfall speed (x1 full resolution .. x8 coarse but fast), shown bottom right
+- Up/Down change the waterfall speed (x1 full resolution .. x8 coarse but fast), shown bottom right. At x1 the history is the 32 newest rows drawn double height (the same stretch of time as x2)
 - P2 zooms in 8x around the cursor. At the closest zoom, P2 again tunes the VFO there and drops you out. If you were in channel mode it switches you to VFO first.
 - P1 zooms out, and exits from the full band. Exit also exits.
 - PTT kicks you out of the scope and transmits as normal on your usual frequency.

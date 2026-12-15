@@ -7,7 +7,7 @@ from unicorn.arm_const import UC_ARM_REG_SP
 
 NAME = "scope"
 VERSION = 1
-RAM = 7600                        # struct state (64x160 4-bit waterfall, 2 KB task stack, floor ring)
+RAM = 4368                        # struct state (2560 B waterfall history, 1.5 KB task stack, floor ring)
 SOURCES = ["scope.c"]
 HOOKS = [
     dict(site=0x080124E2, orig="fef712fd", asm="bl {scope_key}",
@@ -31,7 +31,7 @@ HOOKS = [
 # struct state offsets (pinned by _Static_assert in scope.c)
 O_STATE, O_DIRTY, O_STANDBY, O_CURSOR, O_LEVEL, O_ACQ, O_DIV, O_NROWS = 4, 5, 6, 7, 8, 9, 10, 11
 O_GEN, O_START, O_SPAN, O_LO, O_HI, O_TUNE, O_CUR = 16, 20, 24, 28, 32, 36, 56
-O_SPEED = 7544
+O_SPEED = 4312
 ST_IDLE, ST_RUN, ST_STOP, ST_HALT, ST_HALTED = 0, 1, 2, 3, 4
 SCOPE_ID = 0x22
 SIGNAL = 45_000_000               # 450.000 MHz, 10 Hz units
@@ -167,7 +167,7 @@ def test(e, m, fw):
         cur = e.r8(S + O_CURSOR)
         assert abs(lo + (hi - lo) * (2 * cur + 1) // 320 - f) <= (hi - lo) // 160, "cursor not on the current frequency"
     assert len(log["task"]) == 1 and log["task"][0][2] == 15, "scan task created once at prio 15"
-    assert log["task"][0][1] == S + 5496 + 511 * 4, "task stack top"
+    assert log["task"][0][1] == S + 2776 + 383 * 4, "task stack top"
 
     # speed keys: default x2 (80 measurements per row); Up faster, Down slower, clamped 0..3
     assert e.r8(S + O_SPEED) == 1
@@ -198,12 +198,14 @@ def test(e, m, fw):
     assert len(pend) == len(post), "bus semaphore unbalanced"
 
     # 3b. stock RF re-entry mid-scan (task_p7 reloads a channel profile over the scope's setup):
-    # detected on the 0x33 sentinel, chip config re-applied, waterfall + floor reset
+    # detected on the 0x33 sentinel, chip config re-applied, history kept
     chip["regs"][0x33] = 0x4495; chip["regs"][0x49] = 0x0E19; chip["regs"][0x3A] = 0x44C3
+    before = e.read(S + O_CUR, 160)
     call("scope_scan_step")
     assert chip["regs"][0x33] == 0x44DD and chip["regs"][0x49] == 0x3FFF, "stock reload not re-armed"
     assert len(log["prof"]) == 2 and log["sem"][log["prof"][1] - 1][0] == "P", "re-arm not under the bus semaphore"
-    assert e.r8(S + O_NROWS) == 0 and all(v == 0 for v in e.read(S + O_CUR, 160)), "display not reset on re-arm"
+    after = e.read(S + O_CUR, 160)                # the dropped step only decays its column (coarse peak hold)
+    assert e.r8(S + O_NROWS) == 1 and after[1:] == before[1:] and after[0] == before[0] - 2, "history lost or bad reading stored on re-arm"
     pend = [x for x in log["sem"] if x[0] == "P"]; post = [x for x in log["sem"] if x[0] == "V"]
     assert len(pend) == len(post), "bus semaphore unbalanced after re-arm"
 
