@@ -27,6 +27,7 @@ MSG_N = ais.msg_position_a(100000001, 0.50, 0.50, 12.3, 87.0, 90)
 MSG_L = ais.msg_position_a(100000002, 0.52, 0.53, 8.0, 180.0, 180)
 
 FLAT = {0x58: 0x80E5}
+WIDE = {0x30: 0x7026, 0x0A: 0x43A0, 0x15: 0x1F00}   # 25 kHz channel filter (stock is 12.5: 4026/4380/1100)
 AGC = {0x32: 0x44D5, 0x33: 0x44DD, 0x34: 0x2392}
 DMR = dict(AGC)
 DMR.update({0x0A: 0x4381, 0x15: 0x1100, 0x35: 0x50A9, 0x36: 0x50A9, 0x3C: 0x1A32, 0x41: 0x4006, 0x3A: 0x40C3,
@@ -37,14 +38,14 @@ def sets(base):
     """name -> {reg: value} on top of the stock profile; some are derived from the current values."""
     r30, r44 = base[0x30], base[0x44]
     s = {"base": {}, "agc33": {0x33: 0x44DD}, "agcdmr": AGC, "dmr": DMR,
-         "dmr25k": {k: v for k, v in DMR.items() if k not in (0x0A, 0x15)},
+         "dmragc": {k: v for k, v in DMR.items() if k not in (0x0A, 0x15)},
          "nomute": {0x30: r30 & ~0x0080}, "nosq": {0x30: r30 & ~0x0888},
          "vol-": {0x44: (r44 & ~0x000F) | ((r44 & 0x000F) // 2)},
          "dac-": {0x44: (r44 & ~0x00F0) | (((r44 >> 4 & 0xF) // 2) << 4)},
          "dmr+vol": dict(DMR, **{}), "dmr+nosq": dict(DMR)}
     s["dmr+vol"][0x44] = s["vol-"][0x44]
     s["dmr+nosq"][0x30] = s["nosq"][0x30]
-    s["dmr25k+all"] = dict(s["dmr25k"], **{}) | {0x58: 0xBCFD}      # every filter bypass bit
+    s["dmragc+all"] = dict(s["dmragc"], **{}) | {0x58: 0xBCFD}      # every filter bypass bit
     return {k: FLAT | v for k, v in s.items()}
 
 
