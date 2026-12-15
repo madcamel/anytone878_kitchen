@@ -2,7 +2,8 @@
 snapshot ~580 items of radio state (settings, channel records, frequencies, key table, AT1846S config
 registers, tracking filter, GPIO outputs, task states, PC-mode/power-save/squelch flags), run a scope
 session (open, scan, knob, zoom in, zoom out, exit by P1) while checking the OS keeps ticking, snapshot
-again and print every difference. Dual watch churns a few items on its own (reg 0x17/0x1F/0x2C, TIM3 CCR1,
+again and print every difference. Then a second session ended by a stock screen takeover (the only path
+that runs chan_apply on the scan task) and the scan stack's high-water mark. Dual watch churns a few items on its own (reg 0x17/0x1F/0x2C, TIM3 CCR1,
 GPIOD LED bit, task 12 state): run with no scope session in between to see that baseline.
 
     .venv/bin/python -I patches/mods/scope/hwtest.py [out/<image>/mods.map]"""
@@ -96,3 +97,14 @@ diff = [(k, before[k], after.get(k)) for k in before if before[k] != after.get(k
 print("%d items compared, %d differ" % (len(before), len(diff)))
 for k, a, b in diff:
     print("  %-28s %s -> %s" % (k, a, b))
+
+call(M["scope_open"]); time.sleep(3)
+r.poke(0x20000951, b"\0", any_addr=True)      # "stock took the screen": the scan task restores
+assert wait_idle(), "scope did not return to idle after the screen takeover"
+time.sleep(1.5)
+assert os_ok(), "OS frozen after the task-side exit"
+STACK, WORDS = S + 2776, 384                  # struct state stack[] (painted at task creation)
+st = b"".join(r.peek(STACK + i, 128) for i in range(0, 4 * WORDS, 128))
+unused = next((i for i in range(WORDS) if st[4 * i:4 * i + 4] != b"\xa5" * 4), WORDS)
+print("scan stack: %d of %d bytes used" % (4 * (WORDS - unused), 4 * WORDS))
+assert 4 * unused >= 256, "scan stack margin below 256 bytes"
