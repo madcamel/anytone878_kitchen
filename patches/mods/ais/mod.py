@@ -60,7 +60,9 @@ def test(e, m, fw):
     tim, frames, shows, texts, tx = [], [], [], [], []
     e.stub(fw["at1846_read_reg"], lambda e: chip.get(e.arg(0), 0))
     e.stub(fw["at1846_write_reg"], lambda e: chip.__setitem__(e.arg(0), e.arg(1)))
-    for f in ("OSSemPend", "OSSemPost", "sides_reload_freqs", "rf_cmd_post", "tim6_audio_zero_cross_period"):
+    posts = []
+    e.stub(fw["app_event_post"], lambda e: posts.append(e.arg(0)))
+    for f in ("OSSemPend", "OSSemPost", "standby_sub_layout", "sides_reload_freqs", "rf_cmd_post", "tim6_audio_zero_cross_period"):
         e.stub(fw[f], lambda e: 0)
     e.stub(fw["tim6_set_rate"], lambda e: tim.append(("rate", e.arg(0))))
     e.stub(fw["TIM_Cmd"], lambda e: tim.append(("cmd", e.arg(1))))
@@ -150,10 +152,11 @@ def test(e, m, fw):
     p14()
     assert e.r8(fw["tim6_audio_mode"]) == 6 and tim == [("rate", 3124), ("cmd", 1)], tim
     assert e.r8(fw["radio_settings"] + 0x2D) == 0, "dual watch not paused"
+    assert posts == [0x7FFFFFFF], "screen not redrawn: %s" % posts
     assert chip[0x30] == 0x7026 and chip[0x33] == 0x44DD and chip[0x58] == 0x80E5 and chip[0x15] == 0x1F00, chip
     e.w32(m["ram"] + OFF_TEST_FREQ, 0)
     p14()
-    assert e.r8(fw["tim6_audio_mode"]) == 0 and e.r8(fw["radio_settings"] + 0x2D) == 1
+    assert e.r8(fw["tim6_audio_mode"]) == 0 and e.r8(fw["radio_settings"] + 0x2D) == 1 and len(posts) == 2
 
     # the real channel: no transmit, chip profile put back after a retune
     for f in ("rx_freq_10hz", "rx_freq_a", "tx_freq_10hz", "tx_freq_a"):

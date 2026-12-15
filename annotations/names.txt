@@ -369,6 +369,7 @@
 080427ea display_task_create
 08042828 app_event_post
 0804284a lcd_init_st7735
+0804319c standby_sub_layout
 0804325c ui_screen_show
 0804357c talkgroup_rec_read
 08043b0e talkgroup_used_get

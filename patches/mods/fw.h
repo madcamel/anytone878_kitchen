@@ -117,6 +117,7 @@ void status_bar_paint(void);                       /* top status row, screens < 
 uint32_t lcd_draw_text(uint32_t x, uint32_t y, int w, int h, int font, const char *s, int a7, int a8);
 void lcd_fill_rect_rounded(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t color);
 void paint_standby(void);
+void standby_sub_layout(void);              /* row offsets of the standby screen for the sub-channel setting */
 
 /* --- APRS popup painter (paint_screen_0c) and record on screen --- */
 extern volatile uint8_t  aprs_rec_call[6];         /* source call drawn on the ID line */

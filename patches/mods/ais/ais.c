@@ -623,6 +623,14 @@ static void init(void)
     MG = MAGIC;
 }
 
+/* dual watch was switched: do what the stock sub-channel key does about the screen */
+static void dw_redraw(void)
+{
+    standby_sub_layout();
+    if (!screen_id)
+        app_event_post(0x7FFFFFFFu);
+}
+
 void ais_p14(void)
 {
     struct state *st = S;
@@ -637,9 +645,11 @@ void ais_p14(void)
         radio_settings[0x2D] = 0;
         sides_reload_freqs();
         rf_cmd_post(1);
+        dw_redraw();
     } else if (!main_ais && st->dw_paused) {
         radio_settings[0x2D] = st->dw_paused;
         st->dw_paused = 0;
+        dw_redraw();
     }
 
     int on = screen_id != SCOPE_SCREEN &&
