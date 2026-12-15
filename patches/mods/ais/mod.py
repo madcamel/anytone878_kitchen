@@ -127,7 +127,7 @@ def test(e, m, fw):
     e.w8(fw["screen_id"], 0)
     e.w8(fw["rf_tx_active"], 0)
     e.w8(fw["radio_settings"] + 0x2D, 0)
-    for f in ("rx_freq_10hz", "rx_freq_a", "tx_freq_10hz", "tx_freq_a"):
+    for f in ("rx_freq_10hz", "rx_freq_a", "tx_freq_10hz", "tx_freq_a", "rx_freq_b"):
         e.w32(fw[f], 14565000)
     p14()
     assert not tim and chip[0x33] == 0x4493 and not frames, "active off the AIS channels"
@@ -161,12 +161,23 @@ def test(e, m, fw):
     # the real channel: no transmit, chip profile put back after a retune
     for f in ("rx_freq_10hz", "rx_freq_a", "tx_freq_10hz", "tx_freq_a"):
         e.w32(fw[f], AIS_HZ)
-    tx.clear()
-    assert e.call(s["ais_forbid"]) and e.call(s["ais_forbid_other"]), "PTT allowed on AIS"
-    e.call(s["ais_apply_hi"], 0x0E)
-    e.w32(fw["aprs_tx_freq_10hz"], 14439000)
-    e.call(s["ais_apply_hi"], 0x14)
-    assert tx == [0x14], "PTT/TX on AIS: %s" % tx
+    # receiving AIS: no TX of any kind, also when a repeater offset moves the TX frequency away
+    for txf in (AIS_HZ, AIS_HZ + 500000):
+        for f in ("tx_freq_10hz", "tx_freq_a"):
+            e.w32(fw[f], txf)
+        tx.clear()
+        assert e.call(s["ais_forbid"]) and e.call(s["ais_forbid_other"]), "PTT allowed on AIS"
+        for cmd in (0x0E, 0x14, 0x16):
+            e.call(s["ais_apply_hi"], cmd)
+        assert not tx, "TX in AIS mode: %s" % tx
+    # AIS on the sub side only: its PTT is refused, the main side's is not
+    for f in ("rx_freq_10hz", "rx_freq_a"):
+        e.w32(fw[f], 14565000)
+    e.w32(fw["rx_freq_b"], AIS_HZ)
+    assert not e.call(s["ais_forbid"]) and e.call(s["ais_forbid_other"])
+    for f in ("rx_freq_10hz", "rx_freq_a"):
+        e.w32(fw[f], AIS_HZ)
+    e.w32(fw["rx_freq_b"], 14565000)
     chip.update({0x30: 0x4026, 0x33: 0x4493, 0x58: 0x8085})
     p14()
     assert chip[0x30] == 0x7026 and chip[0x33] == 0x44DD

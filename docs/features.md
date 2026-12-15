@@ -71,7 +71,8 @@ switch on. While you're on one of those frequencies:
 - a red **AIS** shows at the top of the standby screen;
 - dual watch is paused and the screen shows the one channel. Tune away and dual watch comes back;
 - power save is held off, so expect the battery to drain faster;
-- the radio refuses to transmit.
+- the radio refuses to transmit, whatever the channel's repeater offset says (that goes for the
+  sub channel's PTT too, and for APRS beacons).
 
 Ships send alternately on the two frequencies, so one channel hears about half of their reports.
 Opening the scope stops AIS decoding until you close it.

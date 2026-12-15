@@ -9,7 +9,7 @@
  *                           ship list, and hands a synthesized APRS position frame to the stock parser
  *   paint_standby           red "AIS" on the status row while the main side is on AIS
  *   paint_screen_0c         speed in knots, MMSI in place of altitude, full name on the ID line
- *   ptt_press / apply_hi    never transmit on the AIS frequencies
+ *   ptt_press / apply_hi    no transmitting at all in AIS mode
  *
  * Flash above 256 KB is slow on the GD32 (and mod code lives there): the interrupt and the CRC/repair
  * code are copied to RAM (section .ramtext, position-independent: no calls out of the section) and run
@@ -753,14 +753,22 @@ void ais_text_name(TEXT_ARGS)
     ui_text_field_mid(TEXT_PASS);
 }
 
-/* stock "may this side key?" checks in ptt_press: refused PTT gets the radio's own TX-forbidden popup */
-int ais_forbid(void) { return is_ais(tx_freq_a) || ptt_forbidden(); }
-int ais_forbid_other(void) { return is_ais(tx_freq_a) || ptt_forbidden_other(); }
+/* No transmitting in AIS mode: by what is being received, never by the TX frequency (a repeater
+ * offset puts it 5 MHz away from the AIS channel). */
+static int ais_mode(void)
+{
+    uint32_t t = MG == MAGIC ? S->test_freq : 0;
+    return is_ais(rx_freq_a) || is_ais(rx_freq_10hz) || (t && (rx_freq_a == t || rx_freq_10hz == t));
+}
 
-/* backstop: whatever asked for TX (PTT, VOX, DTMF, APRS), never key up on an AIS channel */
+/* stock "may this side key?" checks in ptt_press: refused PTT gets the radio's own TX-forbidden popup */
+int ais_forbid(void) { return ais_mode() || ptt_forbidden(); }
+int ais_forbid_other(void) { return ais_mode() || is_ais(rx_freq_b) || ptt_forbidden_other(); }
+
+/* backstop: whatever asked for TX (PTT, VOX, DTMF, APRS, TNC) */
 void ais_apply_hi(uint32_t cmd)
 {
-    if (!is_ais(cmd >= 0x14 && cmd <= 0x16 ? aprs_tx_freq_10hz : tx_freq_10hz))
+    if (!ais_mode())
         rf_cmd_apply_hi(cmd);
 }
 
