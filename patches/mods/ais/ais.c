@@ -83,6 +83,7 @@ struct state {
     uint8_t  wi, li;
     uint8_t  dw_paused, ours, quiet, ldiv;
     uint8_t  label;                          /* "AIS" is on the status row */
+    uint16_t base;                           /* shore station reports (type 4): counted, never shown */
     uint32_t test_freq;                     /* host pokes this to test off the AIS channels */
     uint32_t last_time;
     uint32_t frames, repaired, injected, dropped;      /* statistics for the host */
@@ -92,9 +93,10 @@ struct state {
     struct cand  cand[NBUF];
     struct ship  ship[NSHIPS];
     char     text[32];
+    uint32_t base_mmsi;                      /* the last of them, for the host */
 };
 #define S ((struct state *)MOD_RAM)
-_Static_assert(__builtin_offsetof(struct state, test_freq) == 1576 && __builtin_offsetof(struct state, tripped) == 1164,
+_Static_assert(__builtin_offsetof(struct state, test_freq) == 1580 && __builtin_offsetof(struct state, tripped) == 1164,
                "update the offsets in mod.py");
 #define MAGIC 0x31736961u                   /* "ais1" in the last word of the slice: state initialised */
 #define MG (*(volatile uint32_t *)(MOD_RAM_END - 4))
@@ -289,7 +291,7 @@ RAMTEXT static uint32_t unframe(const struct burst *b, uint8_t *out)
         return 0;
     uint32_t ty = out[0] >> 2;
     int ok = len == 22 ? ty == 24
-           : len == 23 ? (ty == 1 || ty == 2 || ty == 3 || ty == 18 || ty == 24)
+           : len == 23 ? (ty == 1 || ty == 2 || ty == 3 || ty == 4 || ty == 18 || ty == 24)
            : len == 41 ? ty == 19
            : ty == 5;
     return ok ? len - 2 : 0;
@@ -420,6 +422,11 @@ static void message(const uint8_t *m, uint32_t len)
     }
     if (!mmsi)
         return;
+    if (ty == 4) {                          /* a shore station: proof of reception, not a ship */
+        S->base++;
+        S->base_mmsi = mmsi;
+        return;
+    }
     struct ship *s = ship_get(mmsi, now);
     if (s->heard && now - s->heard >= T_CONFIRM)
         s->confirmed = 1;

@@ -9,7 +9,7 @@ from pathlib import Path
 
 NAME = "ais"
 VERSION = 1
-RAM = 3400
+RAM = 3408
 SOURCES = ["ais.c"]
 HOOKS = [
     dict(site=0x08004A4C, orig="032801d106f092f8", asm="nop\nnop\nbl {ais_tim6}", next="ais_next_tim6", stock="tim6_audio_zero_cross_period",
@@ -37,7 +37,8 @@ import ais as A  # noqa: E402
 import aisrx  # noqa: E402
 
 # struct state offsets (ais.c) the host uses: test_freq, then frames/repaired/injected/dropped
-OFF_TEST_FREQ, OFF_STATS, OFF_TRIPPED = 1576, 1584, 1164
+OFF_TEST_FREQ, OFF_STATS, OFF_TRIPPED = 1580, 1588, 1164
+OFF_BASE, OFF_BASE_MMSI, OFF_CAND = 1576, 3396, 2176
 RAMCODE = 1152
 AIS_HZ = 16197500
 
@@ -248,6 +249,24 @@ def test(e, m, fw):
     for _ in range(3):
         p14()
     assert len(frames) == n + 1 and len(shows) == popups, (len(frames) - n, len(shows) - popups)
+
+    # a shore station (type 4): counted for the host, never a ship. The burst goes straight into a
+    # waiting buffer as the deframer would leave it: line levels after the opening flag
+    msg = A.pack([(4, 6), (0, 2), (2350000, 30), (0, 130)])
+    lv = [int(x > 0) for x in A.line_symbols(msg)]
+    start = 24 + 8                                             # training, opening flag
+    levels = lv[start:-4]
+    bits = [0] * 16
+    for i, b in enumerate(levels):
+        bits[i // 32] |= b << (i % 32)
+    e.write(m["ram"] + OFF_CAND + 4, struct.pack("<16IHBB", *bits, len(levels), lv[start - 1], 0) + bytes(68))
+    e.w32(m["ram"] + OFF_CAND, 1)
+    before, n = stats(), len(frames)
+    later(100)
+    p14()
+    assert stats()[0] == before[0] + 1, "type 4 not decoded"
+    assert e.r16(m["ram"] + OFF_BASE) == 1 and e.r32(m["ram"] + OFF_BASE_MMSI) == 2350000
+    assert len(frames) == n, "a shore station must not show"
 
     # interrupt cost, instructions per sample
     from unicorn import UC_HOOK_CODE
