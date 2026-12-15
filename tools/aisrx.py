@@ -85,12 +85,13 @@ class Phase:
             self.levels.append(level)
             self.sa += mag
             self.sq += mag * mag
+            m8 = min(mag >> 3, 255)
             if len(self.weak) < NWEAK:
-                self.weak.append((mag, pos))
+                self.weak.append((m8, pos))
             else:
                 worst = max(range(NWEAK), key=lambda i: self.weak[i][0])
-                if mag < self.weak[worst][0]:
-                    self.weak[worst] = (mag, pos)
+                if m8 < self.weak[worst][0]:
+                    self.weak[worst] = (m8, pos)
         got = None
         if self.reg == 0x7E:
             if (self.open and MIN_LEVELS <= len(self.levels) <= MAX_LEVELS

@@ -7,6 +7,7 @@
  *   p14 housekeeping        ais_p14: keeps the RF chip in 25 kHz / flat audio / fixed AGC, claims
  *                           TIM6, checks candidates (CRC, repair of up to 2 weak levels), keeps the
  *                           ship list, and hands a synthesized APRS position frame to the stock parser
+ *   paint_standby           red "AIS" on the status row while the main side is on AIS
  *   paint_screen_0c         speed in knots, MMSI in place of altitude, full name on the ID line
  *   ptt_press / apply_hi    never transmit on the AIS frequencies
  *
@@ -33,12 +34,13 @@ int  ais_next_fcs(volatile uint8_t *start, uint32_t offset);
 #define MIN_LEVELS  176u
 #define MAX_LEVELS  496u
 #define QUALITY     195u                    /* /256 of (mean |a|)^2 / mean a^2; noise ~163, bursts >= 200 */
-#define NSHIPS      32u
+#define NSHIPS      16u
+#define NBUF        3u                      /* bursts waiting for the CRC check, shared by the phases */
 #define T_CONFIRM   20u                     /* 100 ms: a second burst, not another phase of the first */
 #define T_UPDATE    120000u                 /* 10 min of 5 ms ticks: quiet inbox update */
 #define NA          0x7FFFFFFF
 #define SCOPE_SCREEN 0x22u
-#define RAMCODE     1792u                   /* room for .ramtext (the build test checks the size) */
+#define RAMCODE     1152u                   /* room for .ramtext (the build test checks the size) */
 #define SLOW_CYCLES 1800u                   /* of 3125 per sample */
 #define DWT_CTRL    (*(volatile uint32_t *)0xE0001000u)
 #define DWT_CYCCNT  (*(volatile uint32_t *)0xE0001004u)
@@ -56,16 +58,17 @@ struct burst {
     uint16_t n;
     uint8_t  first, nweak;                  /* first: level before bits[0] */
     uint32_t sa, sq;
-    uint16_t wmag[NWEAK], wpos[NWEAK];
+    uint8_t  wmag[NWEAK];                   /* magnitude / 8, clipped */
+    uint16_t wpos[NWEAK];
 };
 struct phase { uint8_t reg, last, open, wmax; struct burst b; };
 struct cand  { volatile uint32_t full; struct burst b; };
 
 struct ship {
-    uint32_t mmsi, first, heard, shown;     /* OSTime ticks; shown 0 = never put on screen */
+    uint32_t mmsi, heard, shown;            /* OSTime ticks; 0 = never heard / put on screen */
     int32_t  lat, lon;                      /* 1/10000 min */
-    uint16_t cog, sog, shown_sog;           /* 0.1 deg, 0.1 kn */
-    uint8_t  confirmed, has_pos, class_b, name_new;
+    uint16_t cog, sog;                      /* 0.1 deg, 0.1 kn */
+    uint8_t  confirmed:1, has_pos:1, class_b:1, name_new:1;
     char     name[21];
 };
 
@@ -79,18 +82,19 @@ struct state {
     uint32_t sum, n;
     uint8_t  wi, li;
     uint8_t  dw_paused, ours, quiet, ldiv;
+    uint8_t  label;                          /* "AIS" is on the status row */
     uint32_t test_freq;                     /* host pokes this to test off the AIS channels */
     uint32_t last_time;
     uint32_t frames, repaired, injected, dropped;      /* statistics for the host */
     uint32_t p14_max;                       /* longest CRC/repair pass, cycles */
     uint32_t bursts, burst_time;            /* transmissions decoded (all phases of one count once) */
     struct phase ph[4];
-    struct cand  cand[4];
+    struct cand  cand[NBUF];
     struct ship  ship[NSHIPS];
     char     text[32];
 };
 #define S ((struct state *)MOD_RAM)
-_Static_assert(__builtin_offsetof(struct state, test_freq) == 2216 && __builtin_offsetof(struct state, tripped) == 1804,
+_Static_assert(__builtin_offsetof(struct state, test_freq) == 1576 && __builtin_offsetof(struct state, tripped) == 1164,
                "update the offsets in mod.py");
 #define MAGIC 0x31736961u                   /* "ais1" in the last word of the slice: state initialised */
 #define MG (*(volatile uint32_t *)(MOD_RAM_END - 4))
@@ -145,14 +149,15 @@ INLINE void phase_bit(struct phase *p, struct cand *c, uint32_t level, uint32_t 
             b->bits[pos >> 5] |= 1u << (pos & 31);
         b->sa += mag;
         b->sq += mag * mag;
+        uint32_t m8 = mag >> 3 > 255 ? 255 : mag >> 3;
         if (b->nweak < NWEAK) {
-            if (!b->nweak || mag >= b->wmag[p->wmax])
+            if (!b->nweak || m8 >= b->wmag[p->wmax])
                 p->wmax = b->nweak;
-            b->wmag[b->nweak] = (uint16_t)mag;
+            b->wmag[b->nweak] = (uint8_t)m8;
             b->wpos[b->nweak] = (uint16_t)pos;
             b->nweak++;
-        } else if (mag < b->wmag[p->wmax]) {
-            b->wmag[p->wmax] = (uint16_t)mag;
+        } else if (m8 < b->wmag[p->wmax]) {
+            b->wmag[p->wmax] = (uint8_t)m8;
             b->wpos[p->wmax] = (uint16_t)pos;
             uint32_t w = 0;
             for (uint32_t i = 1; i < NWEAK; i++)
@@ -165,9 +170,12 @@ INLINE void phase_bit(struct phase *p, struct cand *c, uint32_t level, uint32_t 
         /* noise between two flags is rejected here: it would keep the repair busy and the slot taken */
         if (p->open && b->n >= MIN_LEVELS && b->n <= MAX_LEVELS &&
             (uint64_t)b->sa * b->sa * 256u >= (uint64_t)(QUALITY * b->n) * b->sq) {
-            if (!c->full) {
-                wcopy(&c->b, b, sizeof *b);
-                c->full = 1;
+            uint32_t i = 0;
+            while (i < NBUF && c[i].full)
+                i++;
+            if (i < NBUF) {
+                wcopy(&c[i].b, b, sizeof *b);
+                c[i].full = 1;
             } else {
                 S->dropped++;
             }
@@ -201,7 +209,7 @@ INLINE void demod_sample(void)
     if (mag > 2047)
         mag = 2047;
     uint32_t k = st->n++ & 3;
-    phase_bit(&st->ph[k], &st->cand[k], acc > 0, mag);
+    phase_bit(&st->ph[k], st->cand, acc > 0, mag);
 }
 
 RAMTEXT static void isr(void)
@@ -287,9 +295,16 @@ RAMTEXT static uint32_t unframe(const struct burst *b, uint8_t *out)
     return ok ? len - 2 : 0;
 }
 
+static __attribute__((section(".ramtext"), noinline, used)) void ram_end(void) { __asm__ volatile(""); }
+/* ---------------- end of RAM code ---------------- */
+
+/* the RAM copy of a .ramtext function */
+#define INRAM(fn) ((__typeof__(&fn))(((uintptr_t)S->code + ((uintptr_t)&fn - (uintptr_t)&ram_begin)) | 1u))
+
+/* in flash: its time goes into unframe (in RAM) */
 INLINE void flip(struct burst *b, uint32_t p) { b->bits[p >> 5] ^= 1u << (p & 31); }
 
-RAMTEXT static uint32_t repair(struct burst *b, uint8_t *out)
+static uint32_t repair(struct burst *b, uint8_t *out)
 {
     uint16_t mag[NWEAK], pos[NWEAK], cand[NCAND];
     uint32_t n = 0, nc = 0;
@@ -309,7 +324,7 @@ RAMTEXT static uint32_t repair(struct burst *b, uint8_t *out)
             cand[nc++] = pos[i];
     for (uint32_t i = 0; i < nc; i++) {
         flip(b, cand[i]);
-        uint32_t r = unframe(b, out);
+        uint32_t r = INRAM(unframe)(b, out);
         flip(b, cand[i]);
         if (r)
             return r;
@@ -318,7 +333,7 @@ RAMTEXT static uint32_t repair(struct burst *b, uint8_t *out)
         flip(b, cand[i]);
         for (uint32_t j = i + 1; j < nc; j++) {
             flip(b, cand[j]);
-            uint32_t r = unframe(b, out);
+            uint32_t r = INRAM(unframe)(b, out);
             flip(b, cand[j]);
             if (r) {
                 flip(b, cand[i]);
@@ -330,11 +345,6 @@ RAMTEXT static uint32_t repair(struct burst *b, uint8_t *out)
     return 0;
 }
 
-static __attribute__((section(".ramtext"), noinline, used)) void ram_end(void) { __asm__ volatile(""); }
-/* ---------------- end of RAM code ---------------- */
-
-/* the RAM copy of a .ramtext function */
-#define INRAM(fn) ((__typeof__(&fn))(((uintptr_t)S->code + ((uintptr_t)&fn - (uintptr_t)&ram_begin)) | 1u))
 
 void ais_tim6(uint32_t mode)
 {
@@ -398,7 +408,6 @@ static struct ship *ship_get(uint32_t mmsi, uint32_t now)
     }
     zero(old, sizeof *old);
     old->mmsi = mmsi;
-    old->first = now;
     return old;
 }
 
@@ -412,9 +421,9 @@ static void message(const uint8_t *m, uint32_t len)
     if (!mmsi)
         return;
     struct ship *s = ship_get(mmsi, now);
-    if (now - s->first >= T_CONFIRM)
+    if (s->heard && now - s->heard >= T_CONFIRM)
         s->confirmed = 1;
-    s->heard = now;
+    s->heard = now ? now : 1;
     uint32_t at = ty <= 3 ? 50 : ty == 18 || ty == 19 ? 46 : 0;
     if (at && len >= 21) {
         int32_t lon = sbits(m, at + 11, 28), lat = sbits(m, at + 39, 27);
@@ -438,9 +447,9 @@ static void message(const uint8_t *m, uint32_t len)
 static void candidates(void)
 {
     struct state *st = S;
-    uint8_t out[55], got[4], full[4];
+    uint8_t out[55], got[NBUF], full[NBUF];
     uint32_t any = 0;
-    for (uint32_t k = 0; k < 4; k++) {
+    for (uint32_t k = 0; k < NBUF; k++) {
         full[k] = (uint8_t)st->cand[k].full;
         got[k] = 0;
         if (!full[k])
@@ -453,11 +462,11 @@ static void candidates(void)
             message(out, r);
         }
     }
-    for (uint32_t k = 0; k < 4; k++) {
+    for (uint32_t k = 0; k < NBUF; k++) {
         if (!full[k])
             continue;
         if (!any && !got[k]) {
-            uint32_t r = INRAM(repair)(&st->cand[k].b, out);
+            uint32_t r = repair(&st->cand[k].b, out);
             if (r) {
                 any = 1;
                 st->frames++;
@@ -563,7 +572,6 @@ static void show_next(void)
         if (!popup && !(now - s->shown >= T_UPDATE && now - s->heard < 6000))
             continue;
         s->shown = now ? now : 1;
-        s->shown_sog = s->sog;
         s->name_new = 0;
         S->quiet = !popup;
         S->injected++;
@@ -703,12 +711,12 @@ static struct ship *on_screen(void)
 void ais_text_spd(TEXT_ARGS)
 {
     struct ship *sp = on_screen();
-    if (sp && sp->shown_sog < 1023) {
+    if (sp && sp->sog < 1023) {
         char *p = str(S->text, "Spd:");
-        uint32_t k = sp->shown_sog / 10u;
+        uint32_t k = sp->sog / 10u;
         p = dec(p, k, k >= 100 ? 3 : k >= 10 ? 2 : 1);
         *p++ = '.';
-        p = dec(p, sp->shown_sog % 10u, 1);
+        p = dec(p, sp->sog % 10u, 1);
         *str(p, "kn") = 0;
         s = S->text;
     }
@@ -744,4 +752,34 @@ void ais_apply_hi(uint32_t cmd)
 {
     if (!is_ais(cmd >= 0x14 && cmd <= 0x16 ? aprs_tx_freq_10hz : tx_freq_10hz))
         rf_cmd_apply_hi(cmd);
+}
+
+/* paint_standby: red "AIS" in the status row's free gap (where the tnc mod puts "TNC"; ours is drawn
+ * after it). Cleared before the stock paint so that a label under it can come back. */
+#define LBL_X0 0x58u
+#define LBL_X1 0x6Fu
+void ais_paint(void)
+{
+    struct state *st = S;
+    int ready = MG == MAGIC;
+    int on = is_ais(rx_freq_a) || (ready && st->test_freq && rx_freq_a == st->test_freq);
+    if (screen_id >= 0x0D) {
+        paint_standby();
+        return;
+    }
+    if (!on && ready && st->label) {
+        lcd_fill_rect_rounded(LBL_X0, 2, LBL_X1, 10, 0);
+        st->label = 0;
+    }
+    paint_standby();
+    if (on) {
+        uint16_t fg = ui_fg_color, bg = ui_bg_color;
+        ui_fg_color = 0xF800;
+        ui_bg_color = 0;
+        lcd_draw_text(LBL_X0, 2, (int)(LBL_X1 - LBL_X0 + 1), 9, 10, "AIS", 0, 0xFF);
+        ui_fg_color = fg;
+        ui_bg_color = bg;
+        if (ready)
+            st->label = 1;
+    }
 }

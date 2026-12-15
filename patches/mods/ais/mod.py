@@ -9,7 +9,7 @@ from pathlib import Path
 
 NAME = "ais"
 VERSION = 1
-RAM = 5376
+RAM = 3400
 SOURCES = ["ais.c"]
 HOOKS = [
     dict(site=0x08004A4C, orig="032801d106f092f8", asm="nop\nnop\nbl {ais_tim6}", next="ais_next_tim6", stock="tim6_audio_zero_cross_period",
@@ -22,6 +22,7 @@ HOOKS = [
          why="aprs_rx_frame_process -> aprs_rx_show: inbox updates of known ships don't pop up"),
     dict(site=0x0807455C, orig="0020", asm="movs r0, #1",
          why="bt_board_probe: aprs_board_present starts as 1 (unhides Ana APRS Info)"),
+    dict(site=0x080424EA, orig="fdf7a1f9", asm="bl {ais_paint}", why="-> paint_standby: the AIS label"),
     dict(site=0x0802F77E, orig="fdf77efd", asm="bl {ais_text_spd}", why="paint_screen_0c: speed line, knots"),
     dict(site=0x0802F9AC, orig="fdf767fc", asm="bl {ais_text_mmsi}", why="paint_screen_0c: altitude line -> MMSI"),
     dict(site=0x0802FBBA, orig="fdf742f8", asm="bl {ais_text_name}", why="paint_screen_0c: ID line -> full name"),
@@ -36,8 +37,8 @@ import ais as A  # noqa: E402
 import aisrx  # noqa: E402
 
 # struct state offsets (ais.c) the host uses: test_freq, then frames/repaired/injected/dropped
-OFF_TEST_FREQ, OFF_STATS, OFF_TRIPPED = 2216, 2224, 1804
-RAMCODE = 1792
+OFF_TEST_FREQ, OFF_STATS, OFF_TRIPPED = 1576, 1584, 1164
+RAMCODE = 1152
 AIS_HZ = 16197500
 
 
@@ -166,6 +167,20 @@ def test(e, m, fw):
     chip.update({0x30: 0x4026, 0x33: 0x4493, 0x58: 0x8085})
     p14()
     assert chip[0x30] == 0x7026 and chip[0x33] == 0x44DD
+
+    # status-row label: on while the main side is on AIS, cleared once on leaving
+    label, fills = [], []
+    e.stub(fw["paint_standby"], lambda e: label.append("paint"))
+    e.stub(fw["lcd_draw_text"], lambda e: label.append(e.read(e.r32(e.u.reg_read(U.UC_ARM_REG_SP) + 4), 4)))
+    e.stub(fw["lcd_fill_rect_rounded"], lambda e: fills.append(1))
+    e.call(s["ais_paint"])
+    assert label == ["paint", b"AIS\0"] and not fills, label
+    e.w32(fw["rx_freq_a"], 14565000)
+    label.clear()
+    e.call(s["ais_paint"])
+    e.call(s["ais_paint"])
+    assert label == ["paint", "paint"] and len(fills) == 1, (label, fills)
+    e.w32(fw["rx_freq_a"], AIS_HZ)
 
     # demodulator against the reference on recorded bursts
     stats = lambda: struct.unpack("<4I", e.read(m["ram"] + OFF_STATS, 16))

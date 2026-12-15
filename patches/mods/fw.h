@@ -116,6 +116,7 @@ void GPIO_ResetBits(void *port, uint32_t pins);
 void status_bar_paint(void);                       /* top status row, screens < 0x0D */
 uint32_t lcd_draw_text(uint32_t x, uint32_t y, int w, int h, int font, const char *s, int a7, int a8);
 void lcd_fill_rect_rounded(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t color);
+void paint_standby(void);
 
 /* --- APRS popup painter (paint_screen_0c) and record on screen --- */
 extern volatile uint8_t  aprs_rec_call[6];         /* source call drawn on the ID line */

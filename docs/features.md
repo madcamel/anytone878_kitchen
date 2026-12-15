@@ -81,4 +81,6 @@ A ship already heard is re-saved at most every 10 minutes, without a popup.
 - Works alongside `tnc` or `aprs_rx` (`patches/modbuild.py tnc ais …`): APRS and the TNC work as usual
   on other frequencies and pause while you're on an AIS frequency. Switch TNC mode on while on another
   frequency, not on an AIS one.
-- Not in the same image as `capture` or `scope`.
+- Fits in one image with `tnc` and `scope` together. Not with `capture`.
+- While you're on an AIS channel, a red **AIS** shows at the top of the standby screen (where TNC mode
+  shows **TNC**). The radio remembers the 16 most recently heard ships.
