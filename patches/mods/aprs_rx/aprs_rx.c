@@ -171,14 +171,17 @@ static void demod_sample(void)
     }
 }
 
+/* chained hooks: the next mod's handler, or the stock function (modbuild.py "Hook chaining") */
+void aprs_next_tim6(uint32_t mode);
+void aprs_next_p14(void);
+int  aprs_next_fcs(volatile uint8_t *start, uint32_t offset);
+
 void aprs_tim6(uint32_t mode)
 {
-    if (mode == 3) {
-        tim6_audio_zero_cross_period();
-        return;
-    }
     if (mode == 5)
         demod_sample();
+    else if (mode)
+        aprs_next_tim6(mode);                /* 3 = stock zero-cross */
 }
 
 static void demod_reset(void)
@@ -219,7 +222,7 @@ void aprs_p14(void)
 {
     struct state *st = S;
     if (MG != MAGIC) {                      /* nothing of ours can be pending before aprs_sigdec ran */
-        aprs_rx_frame_process();
+        aprs_next_p14();
         return;
     }
     uint32_t n = st->plen;
@@ -240,7 +243,7 @@ void aprs_p14(void)
         }
         st->plen = 0;
     }
-    aprs_rx_frame_process();
+    aprs_next_p14();
     if (!aprs_rx_frame_ready)
         st->ours = 0;
 }
@@ -249,5 +252,5 @@ int aprs_fcs(volatile uint8_t *start, uint32_t offset)
 {
     if (MG == MAGIC && S->ours)
         return 1;
-    return ax25_fcs_check(start, offset);
+    return aprs_next_fcs(start, offset);
 }

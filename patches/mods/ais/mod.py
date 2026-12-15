@@ -1,5 +1,5 @@
 """ais: AIS receive on 161.975/162.025 MHz (ships, shown in the stock APRS popup and inbox).
-Either/or with aprs_rx, tnc and capture (all take the TIM6 mode dispatch)."""
+Chains with aprs_rx / tnc (TIM6 mode 6 to their 5); either/or with capture."""
 import base64
 import json
 import struct
@@ -12,11 +12,11 @@ VERSION = 1
 RAM = 5376
 SOURCES = ["ais.c"]
 HOOKS = [
-    dict(site=0x08004A4C, orig="032801d106f092f8", asm="nop\nnop\nbl {ais_tim6}",
-         why="TIM6_IRQHandler: every mode except 1/2 reaches ais_tim6(mode); 3 = stock zero-cross, 5 = demod"),
-    dict(site=0x08029D64, orig="4ef05cfc", asm="bl {ais_p14}",
+    dict(site=0x08004A4C, orig="032801d106f092f8", asm="nop\nnop\nbl {ais_tim6}", next="ais_next_tim6", stock="tim6_audio_zero_cross_period",
+         why="TIM6_IRQHandler: every mode except 1/2 reaches ais_tim6(mode); 6 = demod, others go down the chain"),
+    dict(site=0x08029D64, orig="4ef05cfc", asm="bl {ais_p14}", next="ais_next_p14", stock="aprs_rx_frame_process",
          why="task_p14_housekeeping_loop -> aprs_rx_frame_process"),
-    dict(site=0x08078672, orig="fef793f9", asm="bl {ais_fcs}",
+    dict(site=0x08078672, orig="fef793f9", asm="bl {ais_fcs}", next="ais_next_fcs", stock="ax25_fcs_check",
          why="aprs_rx_frame_process -> ax25_fcs_check: our frames are ours"),
     dict(site=0x08079312, orig="fdf7c7fc", asm="bl {ais_rx_show}",
          why="aprs_rx_frame_process -> aprs_rx_show: inbox updates of known ships don't pop up"),
@@ -111,7 +111,7 @@ def test(e, m, fw):
         adc = fw["adc_pc0_rx_audio"]
         for x in list(samples) + [2048] * 100:
             e.w16(adc, x)
-            e.call(s["ais_tim6"], 5)
+            e.call(s["ais_tim6"], 6)
 
     now = [1000]
 
@@ -132,6 +132,10 @@ def test(e, m, fw):
     e.call(s["ais_apply_hi"], 0x0E)
     assert tx == [0x0E], tx
 
+    e.calls.clear()
+    e.call(s["ais_tim6"], 3)                                   # not ours: down the chain
+    assert e.calls == [fw["tim6_audio_zero_cross_period"]], e.calls
+
     # .ramtext runs from its RAM copy and must be self-contained: break the flash original
     begin, end = s["ram_begin"] & ~1, s["ram_end"] & ~1
     assert 0 < end - begin <= RAMCODE, "ramtext is %d bytes, room for %d" % (end - begin, RAMCODE)
@@ -143,7 +147,7 @@ def test(e, m, fw):
     e.w32(m["ram"] + OFF_TEST_FREQ, 14565000)
     e.w8(fw["radio_settings"] + 0x2D, 1)
     p14()
-    assert e.r8(fw["tim6_audio_mode"]) == 5 and tim == [("rate", 3124), ("cmd", 1)], tim
+    assert e.r8(fw["tim6_audio_mode"]) == 6 and tim == [("rate", 3124), ("cmd", 1)], tim
     assert e.r8(fw["radio_settings"] + 0x2D) == 0, "dual watch not paused"
     assert chip[0x30] == 0x7026 and chip[0x33] == 0x44DD and chip[0x58] == 0x80E5 and chip[0x15] == 0x1F00, chip
     e.w32(m["ram"] + OFF_TEST_FREQ, 0)

@@ -9,15 +9,15 @@ VERSION = 1
 RAM = 1280
 SOURCES = ["aprs_rx.c"]
 HOOKS = [
-    dict(site=0x08004A4C, orig="032801d106f092f8", asm="nop\nnop\nbl {aprs_tim6}",
+    dict(site=0x08004A4C, orig="032801d106f092f8", asm="nop\nnop\nbl {aprs_tim6}", next="aprs_next_tim6", stock="tim6_audio_zero_cross_period",
          why="TIM6_IRQHandler: every mode except 1/2 reaches aprs_tim6(mode); 3 = stock zero-cross, 5 = demod"),
     dict(site=0x08060758, orig="adf798fb", asm="bl {aprs_sigdec}",
          why="rf_cmd_apply_lo -> sigdec_select_for_channel (1/2): start mode 5 on APRS channels"),
     dict(site=0x08060988, orig="adf780fa", asm="bl {aprs_sigdec}",
          why="rf_cmd_apply_lo -> sigdec_select_for_channel (2/2)"),
-    dict(site=0x08029D64, orig="4ef05cfc", asm="bl {aprs_p14}",
+    dict(site=0x08029D64, orig="4ef05cfc", asm="bl {aprs_p14}", next="aprs_next_p14", stock="aprs_rx_frame_process",
          why="task_p14_housekeeping_loop -> aprs_rx_frame_process: hand over pending frames first"),
-    dict(site=0x08078672, orig="fef793f9", asm="bl {aprs_fcs}",
+    dict(site=0x08078672, orig="fef793f9", asm="bl {aprs_fcs}", next="aprs_next_fcs", stock="ax25_fcs_check",
          why="aprs_rx_frame_process -> ax25_fcs_check: our frames are CRC-checked already (0x7E-safe)"),
     dict(site=0x0807455C, orig="0020", asm="movs r0, #1",
          why="bt_board_probe: aprs_board_present starts as 1 (unhides Ana APRS Info / APRS Receive)"),

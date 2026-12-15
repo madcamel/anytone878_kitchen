@@ -78,4 +78,7 @@ A ship already heard is re-saved at most every 10 minutes, without a popup.
 - Dual watch is paused while the main channel is on an AIS frequency.
 - Ships alternate between the two frequencies, so one channel hears about half of their reports.
 - Turn the APRS *Info Filter* off and keep position reports enabled.
-- Not in the same image as `aprs_rx`, `tnc`, `capture` or `scope`.
+- Works alongside `tnc` or `aprs_rx` (`patches/modbuild.py tnc ais …`): APRS and the TNC work as usual
+  on other frequencies and pause while you're on an AIS frequency. Switch TNC mode on while on another
+  frequency, not on an AIS one.
+- Not in the same image as `capture` or `scope`.

@@ -29,12 +29,14 @@ build "debug channel v2 (on r1) D878UV" 52ad22053fbfa64615bada2bbf5242b5e9630430
 	"$ROOT/out/D878UV_V4.00_bandunlock_r1_dbg2/D878UV_V4.00_bandunlock_r1_dbg2.bin" "$PY" "$ROOT/patches/mkpatch_debug.py"
 build "mods: baseline + capture" 84edf634835ba1380fcc2cc874fd10153c130768615358e304dfb59b0ab9a58c \
 	"$ROOT/out/D878UV_V4.00_base+capture/D878UV_V4.00_base+capture.bin" "$PY" "$ROOT/patches/modbuild.py" capture
-build "mods: baseline + aprs_rx" 65787cf648d531254c1f4536c68ead6256417ce63f2286895464ade4140b6ab4 \
+build "mods: baseline + aprs_rx" 1685f066c751b5d8bf9ee0e9c59a85890726560cb10944901d2b9d9f43a70aa6 \
 	"$ROOT/out/D878UV_V4.00_base+aprs_rx/D878UV_V4.00_base+aprs_rx.bin" "$PY" "$ROOT/patches/modbuild.py" aprs_rx
-build "mods: baseline + aprs_rx + scope" 860f55cff983d5eb18dc0f08d7c6e23578e1cdeb304f35d5547c1398f3370780 \
+build "mods: baseline + aprs_rx + scope" 5a278c5b8ca7c4776252b11203a1f68a9738c2fc82177961acaa8679d01d8111 \
 	"$ROOT/out/D878UV_V4.00_base+aprs_rx+scope/D878UV_V4.00_base+aprs_rx+scope.bin" "$PY" "$ROOT/patches/modbuild.py" aprs_rx scope
-build "mods: baseline + ais" 182238989f59a71cabf526279962eb13b121f75fcc8008261c026460d5bd5384 \
+build "mods: baseline + ais" d8eebda732a483a9542e0371e2b762c5a8484621b4b2078c925ef5d7cb8dd67c \
 	"$ROOT/out/D878UV_V4.00_base+ais/D878UV_V4.00_base+ais.bin" "$PY" "$ROOT/patches/modbuild.py" ais
+build "mods: baseline + tnc + ais (chained hooks)" e4681fef7673be31ce246383045500dc55baf6f0022552ec9cf1c0936aa2618a \
+	"$ROOT/out/D878UV_V4.00_base+tnc+ais/D878UV_V4.00_base+tnc+ais.bin" "$PY" "$ROOT/patches/modbuild.py" tnc ais
 check "selfflash: flasher emulated (USB + flash controller models, both bank1 page sizes)" \
 	"$PY" "$ROOT/tools/selfflash.py" selftest
 check "modbuild refuses capture+aprs_rx (same TIM6 hook)" sh -c "'$PY' -I '$ROOT/patches/modbuild.py' capture aprs_rx 2>&1 | grep -q 'either/or'"

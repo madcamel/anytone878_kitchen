@@ -24,9 +24,17 @@ Mod RAM: 0x20015720-0x20017FFF (above the initial SP), slices 8-byte aligned in 
 
 Independence rules (enforced): a hook's bytes must match the baseline image AND the stock image (no
 overlap with baseline patches) and may not overlap another selected mod's hook; mods share nothing
-else. Mods that hook the same site are either/or (e.g. capture vs aprs_rx). Hook replacement code is
-assembled at the site with keystone; `{symbol}` names refer to the mod's own symbols and must produce
-exactly len(orig) bytes.
+else. Mods that hook the same site are either/or (e.g. capture vs aprs_rx), with two exceptions:
+identical symbol-free patches, and chainable hooks. Hook replacement code is assembled at the site
+with keystone; `{symbol}` names refer to the mod's own symbols and must produce exactly len(orig)
+bytes.
+
+Hook chaining: a hook may declare next="NAME" and stock="firmware_function". The mod calls NAME
+(declared extern in its C) for everything it doesn't handle itself, instead of the firmware function.
+NAME resolves to the previous mod's handler at that site, or to `stock` for the first one; the site
+branches to the last mod named on the command line. A chained handler must work in either position,
+so it may not rely on being called, or on the next one doing nothing. In a mod's emulation test the
+other mods' handlers are bypassed (they jump to `stock`).
 """
 import hashlib
 import importlib.util
@@ -96,6 +104,15 @@ def firmware_symbols():
     return out
 
 
+def can_share(a, b):
+    """May two mods' hooks sit on the same site?"""
+    if (a["site"], a["orig"]) != (b["site"], b["orig"]):
+        return False
+    if "next" in a and "next" in b:
+        return a["stock"] == b["stock"]
+    return a["asm"] == b["asm"] and "{" not in a["asm"]
+
+
 def compile_mod(m, tmp):
     objs = []
     gen = Path(tmp) / ("gen_" + m.NAME)                 # mod.prebuild(gen) may write generated headers here
@@ -137,14 +154,15 @@ def main():
     for m in mods:
         for h in m.HOOKS:
             for a in range(h["site"], h["site"] + len(bytes.fromhex(h["orig"]))):
-                if a in owner and owner[a] != m.NAME:
-                    sys.exit("%s and %s both hook %#x: they are either/or" % (owner[a], m.NAME, h["site"]))
-                owner[a] = m.NAME
+                if a in owner and owner[a][0] != m.NAME and not can_share(owner[a][1], h):
+                    sys.exit("%s and %s both hook %#x: they are either/or" % (owner[a][0], m.NAME, h["site"]))
+                owner[a] = (m.NAME, h)
 
     img = bytearray(base) + b"\xFF" * (AREA_END - IMG_END)
     o = lambda a: a - BASE
     code, ram = CODE0, RAM0
     layout, claimed = [], {}
+    chain = {}                                       # site -> the handler the site currently branches to
     ks = Ks(KS_ARCH_ARM, KS_MODE_THUMB)
     with tempfile.TemporaryDirectory(prefix="modbuild_", dir=hcfg.OUT) as tmp:
         for m in mods:
@@ -154,6 +172,12 @@ def main():
                 sys.exit("%s: RAM %d doesn't fit (pool ends %#x, slice would end %#x)" % (m.NAME, m.RAM, RAM_END, m_ram_end))
             ext = dict(fw)
             ext.update(MOD_RAM=(m_ram, False), MOD_RAM_END=(m_ram_end, False))
+            links = []                               # (fallback address, previous mod's handler or None)
+            for h in m.HOOKS:
+                if "next" in h:
+                    prev, fallback = chain.get(h["site"]), fw[h["stock"]][0]
+                    ext[h["next"]] = (prev or fallback, True)
+                    links.append((prev, fallback))
             try:
                 blob, syms = elflink.link(compile_mod(m, tmp), code, ext)
             except elflink.LinkError as e:
@@ -164,18 +188,20 @@ def main():
             for h in m.HOOKS:
                 site, orig = h["site"], bytes.fromhex(h["orig"])
                 rng = range(site, site + len(orig))
-                assert img[o(site):o(site) + len(orig)] == orig, "%s: hook %#x: image bytes differ from orig" % (m.NAME, site)
+                if site not in claimed:
+                    assert img[o(site):o(site) + len(orig)] == orig, "%s: hook %#x: image bytes differ from orig" % (m.NAME, site)
                 assert stock[o(site):o(site) + len(orig)] == orig, "%s: hook %#x overlaps a baseline patch" % (m.NAME, site)
                 for a in rng:
-                    if a in claimed:
-                        sys.exit("%s: hook %#x overlaps %s's hook (mods hooking the same site are either/or)" % (m.NAME, site, claimed[a]))
                     claimed[a] = m.NAME
+                if "next" in h:
+                    handler = h["asm"].split("{")[1].split("}")[0]
+                    chain[site] = syms[handler]
                 rep, _ = ks.asm(h["asm"].format(**{k: "%#x" % (v & ~1) for k, v in syms.items()}), site)
                 rep = bytes(rep)
                 assert len(rep) == len(orig), "%s: hook %#x: replacement %d bytes, orig %d" % (m.NAME, site, len(rep), len(orig))
                 img[o(site):o(site) + len(rep)] = rep
             layout.append(dict(name=m.NAME, version=m.VERSION, code=code, code_len=len(blob),
-                               ram=m_ram, ram_len=m.RAM, syms=syms, mod=m))
+                               ram=m_ram, ram_len=m.RAM, syms=syms, mod=m, links=links))
             print("%-12s code %#x +%-5d RAM %#x +%-5d hooks %s" % (m.NAME, code, len(blob), m_ram, m.RAM,
                   " ".join("%#x" % h["site"] for h in m.HOOKS)))
             code = (code + len(blob) + 15) & ~15
@@ -190,6 +216,9 @@ def main():
     fwaddr = {k: v[0] for k, v in fw.items()}
     for L in layout:
         e = modemu.Emu(img)
+        for prev, fallback in L["links"]:            # bypass the mods further down our chains
+            if prev:
+                e.redirect(prev, fallback)
         r = L["mod"].test(e, L, fwaddr)
         print("%-12s emulation OK: %s" % (L["name"], r))
 

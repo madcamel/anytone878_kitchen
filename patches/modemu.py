@@ -42,6 +42,12 @@ class Emu:
             u.reg_write(A.UC_ARM_REG_R0, r & 0xFFFFFFFF)
         u.reg_write(A.UC_ARM_REG_PC, u.reg_read(A.UC_ARM_REG_LR))
 
+    def redirect(self, addr, target):
+        """Jump to target whenever execution reaches addr."""
+        def go(u, a, size, _):
+            u.reg_write(A.UC_ARM_REG_PC, target | 1)
+        self.u.hook_add(UC_HOOK_CODE, go, begin=addr & ~1, end=addr & ~1)
+
     def arg(self, i):
         return self.u.reg_read((A.UC_ARM_REG_R0, A.UC_ARM_REG_R1, A.UC_ARM_REG_R2, A.UC_ARM_REG_R3)[i])
 
