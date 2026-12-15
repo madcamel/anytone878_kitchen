@@ -57,11 +57,29 @@ included.
 
 ## AIS ship receiver
 
-Build: `patches/modbuild.py ais knobmenu selfflash`, then `tools/flash.py`.
+See which ships are around you. Receive only, ships only, and so far tested only with simulated ships
+sent by a HackRF, not real ones.
 
-Tune a VFO or memory channel to **161.975** or **162.025 MHz**. Nothing else to set: decoding runs
-whenever the radio is receiving there. A ship pops up the first time it is heard (twice, to weed out
-false decodes) and again when its name arrives. The popup shows:
+Build it alone (`patches/modbuild.py ais knobmenu selfflash`) or with the other mods
+(`patches/modbuild.py tnc ais scope knobmenu selfflash`), then flash with `tools/flash.py`.
+
+### Listening
+
+Tune a VFO or memory channel to **161.975** or **162.025 MHz** and leave it there. There's nothing to
+switch on. While you're on one of those frequencies:
+
+- a red **AIS** shows at the top of the standby screen;
+- dual watch is paused and the screen shows the one channel. Tune away and dual watch comes back;
+- power save is held off, so expect the battery to drain faster;
+- the radio refuses to transmit.
+
+Ships send alternately on the two frequencies, so one channel hears about half of their reports.
+Opening the scope stops AIS decoding until you close it.
+
+### What you see
+
+A ship pops up once it has been heard twice (to weed out false decodes), and again when its name
+arrives:
 
 | Line | Meaning |
 |---|---|
@@ -69,18 +87,24 @@ false decodes) and again when its name arrives. The popup shows:
 | `Spd:` | speed in knots |
 | `Dst:` and the compass | distance and direction from you (needs a GPS fix) |
 | `MMSI:` | the ship's 9-digit identity (in place of altitude) |
-| `ID:` | the ship's name, once heard (names are sent about every 6 minutes) |
+| `ID:` | the ship's name, once heard |
 
-Ships are also saved in the APRS inbox (*Ana APRS Info*), listed by the last 6 digits of the MMSI.
-A ship already heard is re-saved at most every 10 minutes, without a popup.
+Names are sent only about every 6 minutes, so a ship that passes quickly may show just its MMSI.
 
-- The radio refuses to transmit on both AIS frequencies.
-- Dual watch is paused while the main channel is on an AIS frequency.
-- Ships alternate between the two frequencies, so one channel hears about half of their reports.
-- Turn the APRS *Info Filter* off and keep position reports enabled.
-- Works alongside `tnc` or `aprs_rx` (`patches/modbuild.py tnc ais …`): APRS and the TNC work as usual
-  on other frequencies and pause while you're on an AIS frequency. Switch TNC mode on while on another
-  frequency, not on an AIS one.
-- Fits in one image with `tnc` and `scope` together. Not with `capture`.
-- While you're on an AIS channel, a red **AIS** shows at the top of the standby screen (where TNC mode
-  shows **TNC**). The radio remembers the 16 most recently heard ships.
+### Looking a ship up later
+
+Ships are saved in the APRS inbox (Menu → APRS → *Ana APRS Info*), listed by the last 6 digits of the
+MMSI, so you can leave the radio listening and check afterwards. A new entry is made when a ship first
+appears and when its name arrives, then at most every 10 minutes while it is still heard (without a
+popup). The inbox survives power-off and drops the oldest entries when it fills. If nothing shows up,
+turn the APRS *Info Filter* off and make sure position reports are enabled.
+
+The mod itself tracks the 16 most recently heard ships. In a busier spot, a ship that drops off that
+list pops up again as new.
+
+### With the other mods
+
+- `tnc` and `aprs_rx`: they work as usual on other frequencies and pause while you're on an AIS
+  frequency. Switch TNC mode on while you're somewhere else, or it may not restore dual watch.
+- `scope`: fits in the same image, including together with `tnc`.
+- `capture`: can't be combined.
