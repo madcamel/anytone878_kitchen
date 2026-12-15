@@ -104,7 +104,7 @@ class Rig:
         assert c.u32(aiscap.RX_FREQ_A) == round(FREQ * 1e5), "main side isn't on %.3f" % FREQ
         assert not c.u32(aiscap.PRIO_TBL + 4 * aiscap.SCOPE_PRIO), "scope was opened: restart the radio"
         m = r.mods()
-        self.buf, length = (m["scope"]["ram"], m["scope"]["ram_len"]) if "scope" in m else aiscap.FREE_RAM
+        self.buf, length = aiscap.buffer_for(m)
         self.n = length // 2
         self.tx = None
 

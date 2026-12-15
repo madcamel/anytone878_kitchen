@@ -227,3 +227,5 @@
 20001278 sct_data_frame_state   u8     # = frame[0] bit7 + 1, peer-chosen per frame; copier runs when it != sct_data_session_state
 2000FA1F dmr_own_id_be24        u8[3]  # this radio's DMR ID, big-endian 24-bit; sct_data_id_match type 3 requires an exact match
 20012650 sct_short_msg_flags    u32    # bit30 set/cleared around each block copy and at short-message completion (in-flight/notify latch); RMW, not a pointer
+2000C596 aprs_rec_call          u8[6]  # source call of the APRS record being built/shown ("ID:" line of the 0x0C popup)
+2000C59C aprs_rec_ssid          u8     # its SSID, 0xFF = none

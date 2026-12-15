@@ -172,6 +172,8 @@
 08007d76 delay_init
 08007dc2 delay_us
 08007e08 delay_ms
+0800848e ptt_forbidden_other
+08008626 ptt_forbidden
 08009112 ana_sq_open_update
 08009656 tone_play_step
 08009766 tone_build_seq
@@ -344,9 +346,11 @@
 0802bd28 font_ascii_width
 0802c932 char_is_displayable
 0802c97c lcd_draw_text
+0802cc42 ui_text_field_mid
 0802cf46 str_append_at
 0802cf64 lcd_text_centered
 0802d110 lcd_clear
+0802d27e ui_text_field
 0802d8a4 u16_to_4digits
 0802dd6c lcd_blit_spi16
 0802e178 lcd_draw_bitmap_1bpp

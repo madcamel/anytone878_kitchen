@@ -28,6 +28,15 @@ SCREEN_ID, RF_TX_ACTIVE = 0x20000951, 0x200001B1
 BUS_SEM, PRIO_TBL = 0x20000C10, 0x20013930
 SCOPE_PRIO = 15
 FREE_RAM = (0x20016160, 7600)               # used when the image has no scope mod
+RAM_END = 0x20017F00
+
+
+def buffer_for(mods):
+    """(address, bytes) of scratch RAM no mod of the running image owns (or the unopened scope's)."""
+    if "scope" in mods:
+        return mods["scope"]["ram"], mods["scope"]["ram_len"]
+    lo = max([FREE_RAM[0]] + [(m["ram"] + m["ram_len"] + 7) & ~7 for m in mods.values() if m["ram_len"] > 64])
+    return lo, min(FREE_RAM[1], (RAM_END - lo) & ~1)
 OUT = Path(__file__).resolve().parent.parent / "out" / "aiscap"
 
 
@@ -110,7 +119,7 @@ def main():
     if c.u32(PRIO_TBL + 4 * SCOPE_PRIO):
         sys.exit("the scope was opened since boot (its task lives in the buffer): restart the radio")
     m = r.mods()
-    buf, length = (m["scope"]["ram"], m["scope"]["ram_len"]) if "scope" in m else FREE_RAM
+    buf, length = buffer_for(m)
     n = length // 2
     saved_apb2 = c.u32(RCC_APB2ENR)
     saved = {off: r.peek(SETTINGS + off, 1) for off in (0x0B, 0x2D)}

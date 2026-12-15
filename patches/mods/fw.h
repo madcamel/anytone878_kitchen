@@ -117,6 +117,17 @@ void status_bar_paint(void);                       /* top status row, screens < 
 uint32_t lcd_draw_text(uint32_t x, uint32_t y, int w, int h, int font, const char *s, int a7, int a8);
 void lcd_fill_rect_rounded(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t color);
 
+/* --- APRS popup painter (paint_screen_0c) and record on screen --- */
+extern volatile uint8_t  aprs_rec_call[6];         /* source call drawn on the ID line */
+void ui_text_field(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t x2, uint32_t y2, uint32_t fh,
+                   const char *s, uint32_t color);
+void ui_text_field_mid(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t x2, uint32_t y2, uint32_t fh,
+                       const char *s, uint32_t color);
+void aprs_rx_show(void);
+int  ptt_forbidden(void);                          /* ptt_press's TX admit checks: main / other side */
+int  ptt_forbidden_other(void);
+void rf_cmd_apply_hi(uint32_t cmd);                /* TX side of the RF command task */
+
 /* --- uC/OS-II --- */
 extern void *volatile OSTCBPrioTbl[64];
 extern volatile uint32_t OSTime;                   /* 5 ms ticks since boot (also after a warm reset) */

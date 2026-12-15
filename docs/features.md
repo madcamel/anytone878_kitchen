@@ -55,3 +55,27 @@ included.
 `status` (mode, counters, last TX frequency), `listen [seconds]` (received frames in TNC2 format),
 `send N0CALL APZTNC -p WIDE1-1,WIDE2-1 ">hello"`.
 
+## AIS ship receiver
+
+Build: `patches/modbuild.py ais knobmenu selfflash`, then `tools/flash.py`.
+
+Tune a VFO or memory channel to **161.975** or **162.025 MHz**. Nothing else to set: decoding runs
+whenever the radio is receiving there. A ship pops up the first time it is heard (twice, to weed out
+false decodes) and again when its name arrives. The popup shows:
+
+| Line | Meaning |
+|---|---|
+| `Course:` | where the ship is heading |
+| `Spd:` | speed in knots |
+| `Dst:` and the compass | distance and direction from you (needs a GPS fix) |
+| `MMSI:` | the ship's 9-digit identity (in place of altitude) |
+| `ID:` | the ship's name, once heard (names are sent about every 6 minutes) |
+
+Ships are also saved in the APRS inbox (*Ana APRS Info*), listed by the last 6 digits of the MMSI.
+A ship already heard is re-saved at most every 10 minutes, without a popup.
+
+- The radio refuses to transmit on both AIS frequencies.
+- Dual watch is paused while the main channel is on an AIS frequency.
+- Ships alternate between the two frequencies, so one channel hears about half of their reports.
+- Turn the APRS *Info Filter* off and keep position reports enabled.
+- Not in the same image as `aprs_rx`, `tnc`, `capture` or `scope`.
