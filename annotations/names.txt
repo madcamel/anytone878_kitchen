@@ -618,6 +618,7 @@
 08079594 aprs_popup_page_step
 080796b0 aprs_info_index_read16
 080796ea aprs_info_store_scan
+080798b2 aprs_info_index_entry_read
 08079904 aprs_info_record_read
 08079942 aprs_info_record_read_part
 0807a608 at1846_sdio_input

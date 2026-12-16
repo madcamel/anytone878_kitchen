@@ -231,3 +231,4 @@
 2000C59C aprs_rec_ssid          u8     # its SSID, 0xFF = none
 2000C494 aprs_info_view_rec     u8[256] # inbox record read from NAND for the Ana APRS Info detail; comment at +0x53 (44 chars), drawn on its 4th page "Remarks:"
 20000F9D aprs_popup_page        u8     # page of the 0x0C popup (0..2 position; up/down keys); page 2 draws the comment from aprs_rx_frame
+2000C5B4 aprs_info_view_idx     u8[32] # inbox index entry of the record being viewed (aprs_info_index_entry_read); +0x13 = record kind, 0 = position -> 4 detail pages, else 3
