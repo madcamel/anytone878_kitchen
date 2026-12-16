@@ -3,8 +3,8 @@
 Firmware kitchen for the AnyTone AT-D878UV: build, flash, live-debug and reverse engineer its
 firmware. The human owner points you at it and asks for things.
 
-- **Read `OVERVIEW.md` first.** It's the dense map of the firmware and the harness, and it has
-  rules for keeping it current: revise it as things change, and don't let it turn into a changelog.
+- **Read `OVERVIEW.md` first** (the dense map of the firmware and the harness; its own rules say how
+  to keep it current), and `patches/mods/<name>/OVERVIEW.md` before working on that mod.
 - `README.md` is the owner's pitch to humans: **don't edit it** unless asked. Agent-written docs go
   in `docs/` (`docs/setup.md`: setup and internals; `docs/features.md`: user guide per feature).
 - Run Python as `.venv/bin/python` (`-I` for the builders), never the system python.
@@ -43,5 +43,5 @@ status`) and do only what's missing. `docs/setup.md` "Requirements" and "Setup" 
   check the frequency, the repeater offset and the channel mode.
 - Don't send keys or retune while the owner may be using the radio. RAM pokes are temporary;
   NAND writes are not.
-- Name what you learn as you go (`tools/ren.py`, `tools/glob.py`; see OVERVIEW). `annotations/`
-  is shared with collaborators.
+- Name what you learn as you go, also during mod work (`tools/ren.py`, `tools/glob.py`; rules in
+  OVERVIEW). `annotations/` is shared with collaborators: commit it as you go.
