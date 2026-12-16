@@ -232,7 +232,8 @@ are referenced by no firmware code, are blank in the CPS map
 (`docs/ref/anytone-flash-tools/at-d878uv_memory.md`) and read 0 on a configured radio:
 - **0x54–0x56: taken by tnc.** 0x54 = flags (0x80 set, 0x01 on, 0x02 dual watch saved, 0x04 mode
   saved, bits 4:3 = mode); 0x55 = original dual watch; 0x56 = channel fingerprint.
-- **Still free:** 0x3D, 0x40, 0x6A–0x6D.
+- **0x3D: taken by ais.** 1 = ais paused dual watch (0x2D) and restores it off the AIS channels.
+- **Still free:** 0x40, 0x6A–0x6D.
 
 To use one: set the byte, then call `settings_save_nand()`. Don't use 0x58–0x70 or 0x71–0xAD:
 they're used (VFO scan limits, CPS fields) even where no code names them as bytes. A codeplug write

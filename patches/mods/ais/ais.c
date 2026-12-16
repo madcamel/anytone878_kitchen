@@ -41,6 +41,10 @@ int  ais_next_fcs(volatile uint8_t *start, uint32_t offset);
 #define T_UPDATE    120000u                 /* 10 min of 5 ms ticks: quiet inbox update */
 #define NA          0x7FFFFFFF
 #define SCOPE_SCREEN 0x22u
+#define DW          0x2Du                   /* radio_settings: dual watch (sub channel) on */
+#define DW_SAVED    0x3Du                   /* spare radio_settings byte: 1 = AIS paused dual watch. Saved to
+                                             * NAND with DW by any stock settings_save_nand, so a power cycle
+                                             * while paused can't leave dual watch off for good */
 #define RAMCODE     1152u                   /* room for .ramtext (the build test checks the size) */
 #define SLOW_CYCLES 1800u                   /* of 3125 per sample */
 #define DWT_CTRL    (*(volatile uint32_t *)0xE0001000u)
@@ -82,7 +86,7 @@ struct state {
     int16_t  line[66];
     uint32_t sum, n;
     uint8_t  wi, li;
-    uint8_t  dw_paused, ours, quiet, ldiv;
+    uint8_t  unused, ours, quiet, ldiv;
     uint8_t  label;                          /* "AIS" is on the status row */
     uint16_t base;                           /* shore station reports (type 4): counted, never shown */
     uint32_t test_freq;                     /* host pokes this to test off the AIS channels */
@@ -709,17 +713,23 @@ void ais_p14(void)
         init();
     st->last_time = OSTime;
 
-    /* dual watch would take the receiver away: paused while the main side is on AIS */
+    /* dual watch would take the receiver away: paused while the main side is on AIS. The flag
+     * lives in the settings page, written before DW is cleared and cleared after DW is back, so a
+     * stock save preempting us between the two stores never persists "off, not paused". Never call
+     * settings_save_nand from here: it shares nand_page_buf unlocked with the UI task's saves */
+    volatile uint8_t *rs = radio_settings;
     int main_ais = is_ais(rx_freq_a) || (st->test_freq && rx_freq_a == st->test_freq);
-    if (main_ais && radio_settings[0x2D] && !rf_tx_active) {
-        st->dw_paused = radio_settings[0x2D];
-        radio_settings[0x2D] = 0;
+    if (rs[DW_SAVED] > 1)                   /* not ours (a CPS write?): ignore it */
+        rs[DW_SAVED] = 0;
+    if (main_ais && rs[DW] && !rf_tx_active) {
+        rs[DW_SAVED] = 1;
+        rs[DW] = 0;
         sides_reload_freqs();
         rf_cmd_post(1);
         dw_redraw();
-    } else if (!main_ais && st->dw_paused) {
-        radio_settings[0x2D] = st->dw_paused;
-        st->dw_paused = 0;
+    } else if (!main_ais && rs[DW_SAVED]) {
+        rs[DW] = 1;
+        rs[DW_SAVED] = 0;                   /* RAM only: until a stock save, NAND restores again at boot */
         dw_redraw();
     }
 

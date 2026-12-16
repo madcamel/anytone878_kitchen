@@ -122,7 +122,7 @@ Harness for reverse engineering and modifying the AT-D878UV (and UVII) V4.00 fir
 - Hooks: keystone asm, exactly len(orig) bytes, must match stock and not overlap baseline/other mods. Same site = either/or unless chainable (`next` + `stock`; the site branches to the last mod on the command line).
 - `test()` runs under unicorn (`modemu.py`). Emulation counts instructions, not flash wait states: time hot paths on hardware.
 - **Traps:** `MOD_RAM` must be `aligned(8)` (else byte-wise access everywhere). Mod RAM isn't zeroed at boot but survives warm resets. Hot ISRs → RAM copy + self-stop on overrun. **Screen IDs: 0x22 only** — any `screen_id` > 0x22 makes `radio_quiesce_for_pc` enter PC-programming mode (radio looks dead, reset only).
-- **Persistent bytes:** spare `radio_settings` 0x3D, 0x40, 0x6A–0x6D (0x54–0x56 taken by tnc), saved by `settings_save_nand()`. 0x58–0xAD look free but aren't. No free NAND pair: `nand_ab_sync_all` treats every 0x40000 pair in 0x800000–0x76FFFFF as A/B (except 0x2F00000–0x2FDFFFF, 0x3000000–0x3FE0000); talk groups 0x2680000–0x28FFFFF, SMS 0x1680000–0x2440000.
+- **Persistent bytes:** spare `radio_settings` 0x40, 0x6A–0x6D (0x54–0x56 taken by tnc, 0x3D by ais), saved by `settings_save_nand()`. 0x58–0xAD look free but aren't. No free NAND pair: `nand_ab_sync_all` treats every 0x40000 pair in 0x800000–0x76FFFFF as A/B (except 0x2F00000–0x2FDFFFF, 0x3000000–0x3FE0000); talk groups 0x2680000–0x28FFFFF, SMS 0x1680000–0x2440000.
 - **Menu icons:** 16×16 RGB565 column-major at SPI flash 0x1A0000 + 0x200·slot (+0x2000 selected). Read SPI flash from the host ≤256 B per peek after `spiflash_read_span`.
 - Mod list and their combinations: `docs/mods.md`. `aprs_rx` and `capture` are covered under APRS below.
 

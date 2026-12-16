@@ -42,6 +42,7 @@ import aisrx  # noqa: E402
 OFF_TEST_FREQ, OFF_STATS, OFF_TRIPPED = 1580, 1588, 1164
 OFF_BASE, OFF_BASE_MMSI, OFF_CAND, OFF_REAPPLIED = 1576, 3396, 2176, 3400
 RAMCODE = 1152
+DW_SAVED = 0x3D                     # ais.c: spare radio_settings byte, 1 = AIS paused dual watch
 AIS_HZ = 16197500
 
 
@@ -138,6 +139,7 @@ def test(e, m, fw):
     e.w8(fw["screen_id"], 0)
     e.w8(fw["rf_tx_active"], 0)
     e.w8(fw["radio_settings"] + 0x2D, 0)
+    e.w8(fw["radio_settings"] + DW_SAVED, 0)
     for f in ("rx_freq_10hz", "rx_freq_a", "tx_freq_10hz", "tx_freq_a", "rx_freq_b"):
         e.w32(fw[f], 14565000)
     p14()
@@ -163,6 +165,7 @@ def test(e, m, fw):
     p14()
     assert e.r8(fw["tim6_audio_mode"]) == 6 and tim == [("rate", 3124), ("cmd", 1)], tim
     assert e.r8(fw["radio_settings"] + 0x2D) == 0, "dual watch not paused"
+    assert e.r8(fw["radio_settings"] + DW_SAVED) == 1, "pause not recorded in the settings page"
     assert posts == [0x7FFFFFFF], "screen not redrawn: %s" % posts
     assert chip[0x30] == 0x7026 and chip[0x33] == 0x44DD and chip[0x58] == 0x80E5 and chip[0x15] == 0x1F00, chip
     assert all(page1[k] == 0x3F44 for k in range(16)) and page1[0x12] == 0xE0EB and page[0] == 0, page1
@@ -171,6 +174,7 @@ def test(e, m, fw):
     e.w32(m["ram"] + OFF_TEST_FREQ, 0)
     p14()
     assert e.r8(fw["tim6_audio_mode"]) == 0 and e.r8(fw["radio_settings"] + 0x2D) == 1 and len(posts) == 2
+    assert e.r8(fw["radio_settings"] + DW_SAVED) == 0
 
     # the real channel: no transmit, chip profile put back after a retune
     for f in ("rx_freq_10hz", "rx_freq_a", "tx_freq_10hz", "tx_freq_a"):
@@ -309,5 +313,26 @@ def test(e, m, fw):
     e.u.hook_del(h)
     per = count[0] / 300
     assert per < 900, per
+
+    # dual watch across a power cycle: stock saves store DW and DW_SAVED together, mod RAM is lost.
+    # Every state a save can catch (including one preempting the pause/restore between its two
+    # stores) must come back right on either side of the AIS channel
+    rs = fw["radio_settings"]
+    def boot(dw, saved, freq):
+        e.write(m["ram"], b"\xA5" * m["ram_len"])
+        later(1)
+        e.w8(rs + 0x2D, dw)
+        e.w8(rs + DW_SAVED, saved)
+        for f in ("rx_freq_10hz", "rx_freq_a"):
+            e.w32(fw[f], freq)
+        posts.clear()
+        p14()
+        return e.r8(rs + 0x2D), e.r8(rs + DW_SAVED)
+    for dw, saved in ((0, 1), (1, 1), (1, 0)):
+        assert boot(dw, saved, 14565000) == (1, 0), ("not restored off AIS", dw, saved)
+        assert boot(dw, saved, AIS_HZ) == (0, 1), ("not paused on AIS", dw, saved)
+    assert boot(0, 0, 14565000) == (0, 0) and not posts, "dual watch switched off by hand came back"
+    assert boot(0, 0, AIS_HZ) == (0, 0) and not posts
+    assert boot(0, 0xFF, 14565000) == (0, 0), "a stray settings byte restored dual watch"
     return ("off-channel idle, TX blocked, chip profile, %d recorded bursts (%d repaired), popups, "
-            "paint hooks, quiet update; ~%d instructions/sample" % (len(heard), nrep, per))
+            "paint hooks, quiet update, dual watch over power cycles; ~%d instructions/sample" % (len(heard), nrep, per))
