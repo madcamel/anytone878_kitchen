@@ -17,6 +17,7 @@ MAP = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / "out/D878UV_V4.00_base+ap
 M = {l.split()[1]: int(l.split()[0], 16) for l in open(MAP) if not l.startswith("#")}
 r = Radio()
 S = [int(l.split("ram ")[1].split("+")[0], 16) for l in open(MAP) if l.startswith("# scope")][0]
+BOOT = [int(l.split("boot ")[1].split("+")[0], 16) for l in open(MAP) if l.startswith("# scope")][0]
 call = lambda a, *x: r.call(a | 1, *x)[0]
 rr = lambda g: call(0x0807a73a, g) & 0xFFFF
 u32 = lambda a: struct.unpack("<I", r.peek(a, 4))[0]
@@ -103,7 +104,7 @@ r.poke(0x20000951, b"\0", any_addr=True)      # "stock took the screen": the sca
 assert wait_idle(), "scope did not return to idle after the screen takeover"
 time.sleep(1.5)
 assert os_ok(), "OS frozen after the task-side exit"
-STACK, WORDS = S + 2776, 384                  # struct state stack[] (painted at task creation)
+STACK, WORDS = BOOT, 384                      # scan stack in the boot-RAM slice (painted at task creation)
 st = b"".join(r.peek(STACK + i, 128) for i in range(0, 4 * WORDS, 128))
 unused = next((i for i in range(WORDS) if st[4 * i:4 * i + 4] != b"\xa5" * 4), WORDS)
 print("scan stack: %d of %d bytes used" % (4 * (WORDS - unused), 4 * WORDS))

@@ -24,6 +24,7 @@ import hcfg
 PORT = hcfg.PORT
 ACK = 0x06
 MOD_AREA = 0x080E7800   # patches/modbuild.py header
+BOOT_RAM0 = 0x200018A0  # patches/modbuild.py BOOT0: first boot-RAM slice
 
 
 class Radio:
@@ -132,20 +133,24 @@ class Radio:
 
     def mods(self):
         """Mod table from the mod area header (patches/modbuild.py): {name: dict(version, code,
-        code_len, ram, ram_len)}; {} on an image without mods."""
+        code_len, ram, ram_len, boot_ram, boot_len)}; {} on an image without mods. Boot-RAM slices are
+        stored by length only: addresses follow in table order from BOOT_RAM0, 8-byte aligned."""
         h = self.peek(MOD_AREA, 16)
         if h[:8] != b"D878MODS":
             return {}
         fmt, n, _end = struct.unpack_from("<HHI", h, 8)
         if fmt != 1:
             raise IOError("mod table format %d unknown" % fmt)
-        out = {}
+        out, boot = {}, BOOT_RAM0
         raw = self.peek(MOD_AREA + 16, 32 * n) if n else b""
         for k in range(n):
             e = raw[32 * k:32 * k + 32]
             name = e[:12].rstrip(b"\0").decode()
-            ver, _, code, code_len, ram, ram_len = struct.unpack_from("<HHIIII", e, 12)
-            out[name] = dict(version=ver, code=code, code_len=code_len, ram=ram, ram_len=ram_len)
+            ver, boot_len, code, code_len, ram, ram_len = struct.unpack_from("<HHIIII", e, 12)
+            boot = (boot + 7) & ~7
+            out[name] = dict(version=ver, code=code, code_len=code_len, ram=ram, ram_len=ram_len,
+                             boot_ram=boot, boot_len=boot_len)
+            boot += boot_len
         return out
 
     def key(self, code):
@@ -259,7 +264,8 @@ def main():
             if not ms:
                 print("no mod table at %#x (baseline/stock image)" % MOD_AREA)
             for n, m in ms.items():
-                print("%-12s v%-3d code %#x+%-5d RAM %#x+%d" % (n, m["version"], m["code"], m["code_len"], m["ram"], m["ram_len"]))
+                print("%-12s v%-3d code %#x+%-5d RAM %#x+%d%s" % (n, m["version"], m["code"], m["code_len"], m["ram"], m["ram_len"],
+                      "  boot RAM %#x+%d" % (m["boot_ram"], m["boot_len"]) if m["boot_len"] else ""))
         elif a.cmd == "screen":
             scr = r.peek(0x20000951, 1)[0]; node = r.peek(0x20000B20, 1)[0]; depth = r.peek(0x20000B30, 1)[0]
             path = struct.unpack("<10I", r.peek(0x20007DF0, 40))

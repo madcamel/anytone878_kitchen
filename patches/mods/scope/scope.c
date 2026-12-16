@@ -56,8 +56,9 @@ _Static_assert(SCOPE_ID <= 0x22 && SCOPE_ID != 0x13 && SCOPE_ID != 0x21, "screen
 #define COLS       160
 #define ROWS       64            /* waterfall height in pixels */
 #define WF_BYTES   2560          /* history: one 4-bit level per MEASUREMENT (COLS >> speed per row) */
-#define STACK_W    384           /* scan task, 1.5 KB: the STOP path runs stock chan_apply here (static
-                                    worst case ~800 bytes plus exception frames) */
+#define STACK_W    384           /* scan task, 1.5 KB in the boot-RAM slice (mod.py RAM_BOOT): the STOP path
+                                    runs stock chan_apply here (static worst case ~800 bytes plus exception
+                                    frames). Zeroed at boot, painted at task creation. */
 #define WF_Y       48
 #define SP_Y       16
 #define SP_H       28            /* spectrum y 16..43, separator line y 45 */
@@ -90,7 +91,6 @@ struct state {
     int32_t  floor;               /* dB, smoothed noise floor (x4) */
     uint8_t  cur[COLS];           /* latest sweep, dB (0 = no data); peak-held at coarse zoom */
     uint8_t  hist[WF_BYTES];      /* 4-bit palette indices, ring of rows_of(wf_speed) rows, newest at head */
-    uint32_t stack[STACK_W] __attribute__((aligned(8)));
     volatile uint8_t speed;       /* 0..SPEEDS-1: each measurement covers 1 << speed columns */
     uint8_t  wf_speed;            /* the speed hist[] is laid out for (scan task, follows speed on a new view) */
     uint16_t v5a;                 /* stock 0x5A (RSSI averaging), restored on exit */
@@ -100,12 +100,13 @@ struct state {
     uint8_t  knob_dir;            /* its direction: 1 CW, 2 CCW */
 };
 #define S ((struct state *)MOD_RAM)
+#define STK ((uint32_t *)MOD_BOOT_RAM)   /* the scan task's stack: dead AppTaskStart stack, free after boot */
+_Static_assert(STACK_W * 4 <= MOD_BOOT_RAM_SIZE, "scan stack doesn't fit the boot-RAM slice");
 _Static_assert(sizeof(struct state) <= MOD_RAM_SIZE, "struct state doesn't fit the RAM slice");
 /* layout pinned for patches/mods/scope/mod.py (test reads the state by offset) */
 _Static_assert(__builtin_offsetof(struct state, gen) == 16 && __builtin_offsetof(struct state, start) == 20 &&
                __builtin_offsetof(struct state, tune) == 36 && __builtin_offsetof(struct state, cur) == 56 &&
-               __builtin_offsetof(struct state, hist) == 216 && __builtin_offsetof(struct state, stack) == 2776 &&
-               __builtin_offsetof(struct state, speed) == 4312,
+               __builtin_offsetof(struct state, hist) == 216 && __builtin_offsetof(struct state, speed) == 2776,
                "struct state layout changed: update mod.py");
 
 static const uint16_t PAL[16] = {
@@ -544,7 +545,7 @@ void scope_open(void)
         return;
     if (S->magic != MAGIC || OSTCBPrioTbl[SCAN_PRIO] == 0) {   /* cold start or after a reset */
         uint8_t *p = (uint8_t *)S;
-        for (uint32_t i = 0; i < __builtin_offsetof(struct state, stack); i++) p[i] = 0;
+        for (uint32_t i = 0; i < __builtin_offsetof(struct state, speed); i++) p[i] = 0;
         S->speed = 1;
         S->magic = MAGIC;
     }
@@ -567,8 +568,8 @@ void scope_open(void)
     S->gen++;
     S->dirty = D_FULL;
     if (OSTCBPrioTbl[SCAN_PRIO] == 0) {
-        for (int i = 0; i < STACK_W; i++) S->stack[i] = 0xA5A5A5A5u;   /* high-water mark: hwtest.py */
-        OSTaskCreate(scope_task, 0, &S->stack[STACK_W - 1], SCAN_PRIO);
+        for (int i = 0; i < STACK_W; i++) STK[i] = 0xA5A5A5A5u;    /* high-water mark: hwtest.py */
+        OSTaskCreate(scope_task, 0, &STK[STACK_W - 1], SCAN_PRIO);
     }
     screen_id = SCOPE_ID;
     S->state = ST_RUN;

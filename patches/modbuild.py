@@ -7,20 +7,26 @@
 Baseline: out/D878UV_V4.00_bandunlock_r1_dbg2 (patches/mkpatch_bandunlock.py uv, then
 patches/mkpatch_debug.py); those two stay in place in dead library code and are always present.
 
-Mods live in patches/mods/<name>/: mod.py (NAME, VERSION, RAM bytes, SOURCES, HOOKS, test()) and C
+Mods live in patches/mods/<name>/: mod.py (NAME, VERSION, RAM bytes, optional RAM_BOOT bytes, SOURCES,
+HOOKS, test()) and C
 sources. Each mod is compiled on its own (clang, Thumb-2, soft-float, no writable data) and linked by
 patches/elflink.py into the MOD AREA; firmware names resolve from annotations/ (patches/mods/fw.h
-declares them), the mod's RAM slice is MOD_RAM..MOD_RAM_END.
+declares them), the mod's RAM slice is MOD_RAM..MOD_RAM_END, its boot-RAM slice MOD_BOOT_RAM..MOD_BOOT_RAM_END.
 Optional mod.prebuild(dir): runs before compiling and may write generated headers into dir (on the
 include path), e.g. the selfflash mod's pre-linked flasher blob.
 
 Mod area (flash after the stock image, never touched by the app; see OVERVIEW "Image"):
   0x080E7600-0x080E77FF  0xFF (rest of the image's last page)
   0x080E7800             header: "D878MODS" u16 format=1 u16 count u32 area_end, then count x 32 B
-                         {char name[12]; u16 version; u16 0; u32 code; u32 code_len; u32 ram; u32 ram_len}
+                         {char name[12]; u16 version; u16 boot_len; u32 code; u32 code_len; u32 ram; u32 ram_len}
   0x080E7C00..           mod code, 16-byte aligned, in command-line order
   ..0x080F57FF           0xFF padding (overwrites stale data from older firmware: deterministic flash)
 Mod RAM: 0x20015720-0x20017FFF (above the initial SP), slices 8-byte aligned in command-line order.
+Boot RAM (RAM_BOOT): 0x200018A0-0x20001EFF, the bottom of AppTaskStart's 2 KB stack, which is dead once
+that task suspends itself for good at the end of boot (it only ever touches the top ~170 B). Zeroed at
+every boot (stock ZI), so nothing survives a reset; for buffers used after boot (scope's task stack).
+Slices 8-byte aligned in table order from BOOT0; the table stores only boot_len, so readers derive each
+address the same way (tools/radio.py mods()).
 
 Independence rules (enforced): a hook's bytes must match the baseline image AND the stock image (no
 overlap with baseline patches) and may not overlap another selected mod's hook; mods share nothing
@@ -70,6 +76,7 @@ MAGIC = b"D878MODS"
 FORMAT = 1
 MAX_MODS = (CODE0 - AREA - 16) // 32
 RAM0, RAM_END = 0x20015720, 0x20018000
+BOOT0, BOOT_END = 0x200018A0, 0x20001F00        # AppTaskStart stack bottom; ~400 B margin below its boot high-water
 CFLAGS = ["--target=thumbv7em-none-eabi", "-mcpu=cortex-m4", "-mthumb", "-mfloat-abi=soft", "-Os",
           "-ffreestanding", "-fno-builtin", "-fomit-frame-pointer", "-nostdlib", "-fno-common", "-fno-pic",
           "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-fno-exceptions",
@@ -113,6 +120,10 @@ def can_share(a, b):
     return a["asm"] == b["asm"] and "{" not in a["asm"]
 
 
+def boot_len(m):
+    return getattr(m, "RAM_BOOT", 0)
+
+
 def compile_mod(m, tmp):
     objs = []
     gen = Path(tmp) / ("gen_" + m.NAME)                 # mod.prebuild(gen) may write generated headers here
@@ -122,7 +133,7 @@ def compile_mod(m, tmp):
     for src in m.SOURCES:
         o = Path(tmp) / (m.NAME + "_" + Path(src).stem + ".o")
         subprocess.run(["clang", *CFLAGS, "-I", str(MODS), "-I", str(gen), "-DMOD_RAM_SIZE=%du" % m.RAM,
-                        "-c", str(m.DIR / src), "-o", str(o)], check=True)
+                        "-DMOD_BOOT_RAM_SIZE=%du" % boot_len(m), "-c", str(m.DIR / src), "-o", str(o)], check=True)
         objs.append(o)
     if len(objs) != 1:
         raise SystemExit("%s: one source file per mod for now (elflink links a single object)" % m.NAME)
@@ -135,7 +146,8 @@ def main():
         for d in sorted(MODS.iterdir()):
             if (d / "mod.py").exists():
                 m = load_mod(d.name)
-                print("%-12s v%-3d RAM %5d  %s" % (m.NAME, m.VERSION, m.RAM, (m.__doc__ or "").strip().splitlines()[0]))
+                print("%-12s v%-3d RAM %5d  boot %4d  %s" % (m.NAME, m.VERSION, m.RAM, boot_len(m),
+                                                            (m.__doc__ or "").strip().splitlines()[0]))
         return
     if not args or any(a.startswith("-") for a in args) or len(set(args)) != len(args):
         sys.exit(__doc__)
@@ -160,7 +172,7 @@ def main():
 
     img = bytearray(base) + b"\xFF" * (AREA_END - IMG_END)
     o = lambda a: a - BASE
-    code, ram = CODE0, RAM0
+    code, ram, boot = CODE0, RAM0, BOOT0
     layout, claimed = [], {}
     chain = {}                                       # site -> the handler the site currently branches to
     ks = Ks(KS_ARCH_ARM, KS_MODE_THUMB)
@@ -170,8 +182,13 @@ def main():
             m_ram, m_ram_end = ram, ram + m.RAM
             if m_ram_end > RAM_END:
                 sys.exit("%s: RAM %d doesn't fit (pool ends %#x, slice would end %#x)" % (m.NAME, m.RAM, RAM_END, m_ram_end))
+            boot = (boot + 7) & ~7
+            m_boot, m_boot_end = boot, boot + boot_len(m)
+            if m_boot_end > BOOT_END:
+                sys.exit("%s: boot RAM %d doesn't fit (pool ends %#x, slice would end %#x)" % (m.NAME, boot_len(m), BOOT_END, m_boot_end))
             ext = dict(fw)
-            ext.update(MOD_RAM=(m_ram, False), MOD_RAM_END=(m_ram_end, False))
+            ext.update(MOD_RAM=(m_ram, False), MOD_RAM_END=(m_ram_end, False),
+                       MOD_BOOT_RAM=(m_boot, False), MOD_BOOT_RAM_END=(m_boot_end, False))
             links = []                               # (fallback address, previous mod's handler or None)
             for h in m.HOOKS:
                 if "next" in h:
@@ -201,15 +218,17 @@ def main():
                 assert len(rep) == len(orig), "%s: hook %#x: replacement %d bytes, orig %d" % (m.NAME, site, len(rep), len(orig))
                 img[o(site):o(site) + len(rep)] = rep
             layout.append(dict(name=m.NAME, version=m.VERSION, code=code, code_len=len(blob),
-                               ram=m_ram, ram_len=m.RAM, syms=syms, mod=m, links=links))
-            print("%-12s code %#x +%-5d RAM %#x +%-5d hooks %s" % (m.NAME, code, len(blob), m_ram, m.RAM,
+                               ram=m_ram, ram_len=m.RAM, boot_ram=m_boot, boot_len=boot_len(m),
+                               syms=syms, mod=m, links=links))
+            print("%-12s code %#x +%-5d RAM %#x +%-5d%s hooks %s" % (m.NAME, code, len(blob), m_ram, m.RAM,
+                  " boot %#x +%d" % (m_boot, boot_len(m)) if boot_len(m) else "",
                   " ".join("%#x" % h["site"] for h in m.HOOKS)))
             code = (code + len(blob) + 15) & ~15
-            ram = m_ram_end
+            ram, boot = m_ram_end, m_boot_end
 
     hdr = MAGIC + struct.pack("<HHI", FORMAT, len(layout), AREA_END)
     for L in layout:
-        hdr += L["name"].encode().ljust(12, b"\0") + struct.pack("<HHIIII", L["version"], 0, L["code"], L["code_len"], L["ram"], L["ram_len"])
+        hdr += L["name"].encode().ljust(12, b"\0") + struct.pack("<HHIIII", L["version"], L["boot_len"], L["code"], L["code_len"], L["ram"], L["ram_len"])
     assert AREA + len(hdr) <= CODE0
     img[o(AREA):o(AREA) + len(hdr)] = hdr
 
@@ -236,7 +255,8 @@ def main():
     (out / (STEM + ".spi")).write_bytes(spi)
     with open(out / "mods.map", "w") as f:
         for L in layout:
-            f.write("# %s v%d code %#x+%d ram %#x+%d\n" % (L["name"], L["version"], L["code"], L["code_len"], L["ram"], L["ram_len"]))
+            f.write("# %s v%d code %#x+%d ram %#x+%d boot %#x+%d\n" % (L["name"], L["version"], L["code"], L["code_len"],
+                                                                    L["ram"], L["ram_len"], L["boot_ram"], L["boot_len"]))
             for k, v in sorted(L["syms"].items(), key=lambda kv: kv[1]):
                 f.write("%08x %s\n" % (v, k))
     print("wrote %s  sha256 %s  (%d bytes, image extended by %d)" % (out / binname, sha(img), len(img), len(img) - len(stock)))

@@ -2,13 +2,17 @@
  * annotations/names.txt (functions) and annotations/globals.txt (RAM globals) by patches/modbuild.py,
  * so a declaration only works if the name exists there. Add declarations as mods need them.
  * Builder symbols: MOD_RAM / MOD_RAM_END = this mod's private RAM slice (zeroed by nothing: the
- * mod must initialise it; at boot it holds whatever was there). */
+ * mod must initialise it; at boot it holds whatever was there). MOD_BOOT_RAM / MOD_BOOT_RAM_END = the
+ * mod's boot-RAM slice (mod.py RAM_BOOT; empty without it): dead stock stack, zeroed at every boot,
+ * usable only after boot (never by code that can run while AppTaskStart is still starting tasks). */
 #ifndef FW_H
 #define FW_H
 #include <stdint.h>
 
 extern uint8_t MOD_RAM[] __attribute__((aligned(8)));   /* the builder aligns slices to 8 */
 extern uint8_t MOD_RAM_END[];
+extern uint8_t MOD_BOOT_RAM[] __attribute__((aligned(8)));
+extern uint8_t MOD_BOOT_RAM_END[];
 
 /* RAM globals */
 extern volatile uint16_t adc_pc0_rx_audio;     /* RX audio, 12-bit, refreshed by ADC DMA */

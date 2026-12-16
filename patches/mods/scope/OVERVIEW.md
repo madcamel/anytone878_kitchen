@@ -4,7 +4,7 @@ On-radio spectrum waterfall. User guide: `docs/mods.md`, `docs/features.md`. Gen
 ## Structure
 - Own uC/OS task, prio 15, created on first open (`OSTCBPrioTbl[15]` decides, so reset-safe); scans under `at1846_bus_sem`; p12 draws under `lcd_bus_sem`. screen_id 0x22 (the only one a mod may use).
 - Entry = `key_fn_table[55]` ("Predicting", stock nop), re-installed by its hooks (the RAM table is rebuilt at boot).
-- RAM 4368 B. 1.5 KB task stack: a stock screen takeover runs `chan_apply` (~800 B worst case) on it; check high-water with `hwtest.py`.
+- RAM 2832 B + 1.5 KB task stack in the boot-RAM slice (`RAM_BOOT`, dead `AppTaskStart` stack; zeroed every boot, so the task is always recreated after a reset). A stock screen takeover runs `chan_apply` (~800 B worst case) on it; check high-water with `hwtest.py`.
 - Waterfall history = one nibble per *measurement*; `wf_speed` fixes the row stride (160 meas/row keeps 32 rows drawn 2 px tall = same time span).
 - Exits (P1/Exit/tune/PTT) halt the task between measurements and restore in p10: `sides_reload_freqs` + `chan_apply` + `rf_cmd_post(1)`. A tune from channel mode runs stock `key_pf_vfo_mr` first and never writes a memory channel. A stock screen takeover makes the task restore itself.
 

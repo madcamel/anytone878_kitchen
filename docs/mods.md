@@ -18,9 +18,10 @@ Needs `clang` (the system clang 14 works; it only compiles, the harness links).
 
 | | Address | Notes |
 |---|---|---|
-| Mod area header | flash 0x080E7800 | `D878MODS`, format, count, then one 32-byte entry per mod (name, version, code and RAM ranges) |
+| Mod area header | flash 0x080E7800 | `D878MODS`, format, count, then one 32-byte entry per mod (name, version, boot-RAM length, code and RAM ranges) |
 | Mod code | flash 0x080E7C00 … 0x080F57FF | ~55 KB; past the end of the stock image, never touched by the firmware |
 | Mod RAM | 0x20015720 … 0x20017FFF | ~10 KB above the initial stack pointer; each mod gets its own slice |
+| Boot RAM | 0x200018A0 … 0x20001EFF | 1.6 KB of the startup task's stack, unused once the radio has booted; zeroed at every boot. For buffers only needed after boot (scope's task stack) |
 
 Patched images are therefore longer than stock (the area is padded with 0xFF, which also wipes
 whatever older firmware left there). The bootloader accepts that: it writes any address it's sent and
@@ -31,7 +32,7 @@ area, but nothing calls it.
 
 ```
 patches/mods/<name>/
-  mod.py      NAME, VERSION, RAM (bytes), SOURCES (one .c file), HOOKS, test()
+  mod.py      NAME, VERSION, RAM (bytes), optional RAM_BOOT (bytes), SOURCES (one .c file), HOOKS, test()
   <name>.c    the code; #include "fw.h"
 ```
 
