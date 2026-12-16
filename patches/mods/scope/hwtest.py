@@ -19,7 +19,10 @@ r = Radio()
 S = [int(l.split("ram ")[1].split("+")[0], 16) for l in open(MAP) if l.startswith("# scope")][0]
 BOOT = [int(l.split("boot ")[1].split("+")[0], 16) for l in open(MAP) if l.startswith("# scope")][0]
 call = lambda a, *x: r.call(a | 1, *x)[0]
-rr = lambda g: call(0x0807a73a, g) & 0xFFFF
+rr1 = lambda g: call(0x0807a73a, g) & 0xFFFF   # at1846_read_reg, from the USB task without at1846_bus_sem:
+def rr(g):                                       # a read colliding with stock bus traffic returns garbage now and
+    v = [rr1(g) for _ in range(3)]               # then (seen on 0x54 at idle), so take the majority of three
+    return max(set(v), key=v.count)
 u32 = lambda a: struct.unpack("<I", r.peek(a, 4))[0]
 STATUS_REGS = {0x0D, 0x0F, 0x13, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x20, 0x21, 0x22, 0x23, 0x29, 0x2A, 0x3B, 0x7A}
 

@@ -7,7 +7,7 @@ from unicorn.arm_const import UC_ARM_REG_SP
 
 NAME = "scope"
 VERSION = 1
-RAM = 2832                        # struct state (2560 B waterfall history, floor ring)
+RAM = 2840                        # struct state (2560 B waterfall history, floor ring)
 RAM_BOOT = 1536                   # scan task stack (dead AppTaskStart stack, free after boot)
 SOURCES = ["scope.c"]
 HOOKS = [
@@ -31,8 +31,10 @@ HOOKS = [
 
 # struct state offsets (pinned by _Static_assert in scope.c)
 O_STATE, O_DIRTY, O_STANDBY, O_CURSOR, O_LEVEL, O_ACQ, O_DIV, O_NROWS = 4, 5, 6, 7, 8, 9, 10, 11
+O_HEAD, O_HIST = 12, 216
 O_GEN, O_START, O_SPAN, O_LO, O_HI, O_TUNE, O_CUR = 16, 20, 24, 28, 32, 36, 56
 O_SPEED = 2776
+O_SP_LO, O_SP_HI, O_QUICK = 2829, 2830, 2831     # live-column range, quick-pass flag (struct tail)
 ST_IDLE, ST_RUN, ST_STOP, ST_HALT, ST_HALTED = 0, 1, 2, 3, 4
 SCOPE_ID = 0x22
 SIGNAL = 45_000_000               # 450.000 MHz, 10 Hz units
@@ -77,7 +79,7 @@ def test(e, m, fw):
     e.w8(fw["screen_id"], 0); e.w8(fw["rf_tx_active"], 0)
     e.w8(RS + 0x2C, 0); e.w8(RS + 0x15, 1); e.w8(RS + 0x2D, 1); e.w8(RS + 0x0B, 1)
 
-    log = {k: [] for k in ("ukh", "render", "ptt", "wake", "post", "text", "reload", "apply", "cmd",
+    log = {k: [] for k in ("ukh", "render", "ptt", "wake", "post", "text", "reload", "apply", "cmd", "win",
                            "task", "dly", "vhf", "uhf", "sem", "pwm", "vm", "prof")}
     chip = dict(word=0, wrong=0, regs={0x30: 0x7026, 0x5A: 0x0CDD, 0x33: 0x4495})   # main side: a 25 kHz channel
 
@@ -128,7 +130,7 @@ def test(e, m, fw):
                   ("ptt_press", lambda e: log["ptt"].append(e.r8(S + O_STATE))), ("ui_activity_wake", lambda e: log["wake"].append(1)),
                   ("app_event_post", lambda e: log["post"].append(e.arg(0))),
                   ("lcd_text_centered", lambda e: None),
-                  ("lcd_set_window", lambda e: None), ("lcd_write_cmd", lambda e: None),
+                  ("lcd_set_window", lambda e: log["win"].append(tuple(e.arg(i) for i in range(4)))), ("lcd_write_cmd", lambda e: None),
                   ("sides_reload_freqs", lambda e: log["reload"].append(1)), ("chan_apply", lambda e: log["apply"].append(1)),
                   ("rf_cmd_post", lambda e: log["cmd"].append(e.arg(0))), ("OSTaskCreate", task), ("OSTimeDly", dly),
                   ("OSSemPend", lambda e: log["sem"].append(("P", e.arg(0)))), ("OSSemPost", lambda e: log["sem"].append(("V", e.arg(0)))),
@@ -175,9 +177,24 @@ def test(e, m, fw):
     for k, want in ((0x0F, 2), (0x0F, 3), (0x0F, 3), (0x10, 2), (0x10, 1), (0x10, 0), (0x10, 0)):
         e.w8(fw["key_code"], k); call("scope_key"); assert e.r8(S + O_SPEED) == want, (k, e.r8(S + O_SPEED))
 
-    # 3. one full-resolution coarse sweep (UHF): radio taken over, a row lands in the waterfall
+    # 3a. quick first pass of a new view: 20 measurements, one per 8 columns, every column filled, no
+    # waterfall row, the renderer woken after each one and told which columns changed
+    assert e.r8(S + O_QUICK) == 1 and e.read(S + O_CUR, 160) == bytes(160), "open: quick pass, empty spectrum"
+    n0, p0 = len(log["pwm"]), log["post"].count(0x40000000)
+    call("scope_scan_step")
+    assert (e.r8(S + O_SP_LO), e.r8(S + O_SP_HI)) == (0, 7), "live range after the first quick step"
+    for _ in range(19):
+        call("scope_scan_step")
+    vals = e.read(S + O_CUR, 160)
+    assert len(log["pwm"]) - n0 == 20 and log["post"].count(0x40000000) - p0 == 20, (len(log["pwm"]) - n0,)
+    assert e.r8(S + O_QUICK) == 0 and e.r8(S + O_NROWS) == 0, "quick pass must not add a waterfall row"
+    assert all(vals[i] and vals[i] == vals[i - i % 8] for i in range(160)), vals
+    # 3. one full-resolution coarse sweep (UHF): radio taken over, a row lands in the waterfall; the
+    # renderer is woken every 4 measurements (live spectrum) and at the row's end
+    p0 = log["post"].count(0x40000000)
     for _ in range(160):
         call("scope_scan_step")
+    assert log["post"].count(0x40000000) - p0 >= 40, log["post"].count(0x40000000) - p0
     assert e.r8(RS + 0x2D) == 0 and e.r8(RS + 0x0B) == 0, "dual watch / power save not paused"
     assert chip["regs"][0x49] == 0x3FFF and chip["regs"][0x05] == 0x8763
     assert chip["regs"][0x5A] == 0x08DD, "RSSI averaging not set to 2 while scanning"
@@ -210,14 +227,20 @@ def test(e, m, fw):
     pend = [x for x in log["sem"] if x[0] == "P"]; post = [x for x in log["sem"] if x[0] == "V"]
     assert len(pend) == len(post), "bus semaphore unbalanced after re-arm"
 
-    # speed x4: a row is 40 measurements, each filling 4 columns
+    # speed x4: a row is 40 measurements, each filling 4 columns; the stored rows are untouched and the
+    # new row is full width too (each measurement repeated over its 4 columns)
+    hist0 = e.read(S + O_HIST, 80 * 2)
     e.w8(fw["key_code"], 0x0F); call("scope_key"); e.w8(fw["key_code"], 0x0F); call("scope_key")
     assert e.r8(S + O_SPEED) == 2
     n0 = len(log["pwm"])
     for _ in range(40):
         call("scope_scan_step")
     vals = e.read(S + O_CUR, 160)
-    assert len(log["pwm"]) - n0 == 40 and e.r8(S + O_NROWS) == 1, (len(log["pwm"]) - n0, e.r8(S + O_NROWS))
+    assert len(log["pwm"]) - n0 == 40 and e.r8(S + O_NROWS) == 2, (len(log["pwm"]) - n0, e.r8(S + O_NROWS))
+    assert e.read(S + O_HIST + 80, 80) == hist0[80:], "speed change touched the waterfall"
+    new = e.read(S + O_HIST + 2 * 80, 80)
+    nib = [(new[k >> 1] >> ((k & 1) * 4)) & 15 for k in range(160)]
+    assert e.r8(S + O_HEAD) == 2 and all(nib[k] == nib[k - k % 4] for k in range(160)), nib
     assert all(vals[i] == vals[i - i % 4] and vals[i] for i in range(160)), vals
     for _ in range(2):
         e.w8(fw["key_code"], 0x10); call("scope_key")
@@ -229,6 +252,12 @@ def test(e, m, fw):
     call("scope_render")
     assert log["render"] == [] and log["text"][0] == "393.000-572.000 MHz", log["text"]
     assert log["sem"] == [("P", e.r32(fw["lcd_bus_sem"])), ("V", e.r32(fw["lcd_bus_sem"]))]
+    # live spectrum: only the measured columns are drawn, and the range is consumed
+    log["win"].clear(); log["text"].clear()
+    e.w8(S + O_DIRTY, 8); e.w8(S + O_SP_LO, 10); e.w8(S + O_SP_HI, 13); e.w32(fw["disp_dirty_bits"], 0)
+    call("scope_render")
+    assert log["win"] == [(10, 16, 13, 43)] and not log["text"], log["win"]
+    assert (e.r8(S + O_SP_LO), e.r8(S + O_SP_HI)) == (0xFF, 0), "live range not consumed"
 
     # 5. knob + zoom to the finest level around 450.000, then the carrier shows up directly
     e.w8(S + O_CURSOR, 0)
@@ -257,11 +286,15 @@ def test(e, m, fw):
     e.w8(S + O_CURSOR, target)
     spans = []
     for _ in range(2):
+        before = e.read(S + O_CUR, 160)
         e.w8(fw["key_code"], 0x14); call("scope_key"); spans.append(e.r32(S + O_SPAN))
+        # zoom in: the new view starts filled from the old sweep (each old column stretched over ~8)
+        assert all(e.read(S + O_CUR, 160)) and set(e.read(S + O_CUR, 160)) <= set(before), "zoom carry-over"
+        assert e.r8(S + O_QUICK) == 1
     assert spans == [17900000 // 8, 17900000 // 64], spans
     start = e.r32(S + O_START)
     assert start <= SIGNAL < start + spans[-1]
-    for _ in range(160):
+    for _ in range(20 + 160):                     # quick pass, then a full sweep
         call("scope_scan_step")
     vals = e.read(S + O_CUR, 160)
     hot = [c for c, v in enumerate(vals) if v == 60]
