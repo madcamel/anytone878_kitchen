@@ -229,3 +229,5 @@
 20012650 sct_short_msg_flags    u32    # bit30 set/cleared around each block copy and at short-message completion (in-flight/notify latch); RMW, not a pointer
 2000C596 aprs_rec_call          u8[6]  # source call of the APRS record being built/shown ("ID:" line of the 0x0C popup)
 2000C59C aprs_rec_ssid          u8     # its SSID, 0xFF = none
+2000C494 aprs_info_view_rec     u8[256] # inbox record read from NAND for the Ana APRS Info detail; comment at +0x53 (44 chars), drawn on its 4th page "Remarks:"
+20000F9D aprs_popup_page        u8     # page of the 0x0C popup (0..2 position; up/down keys); page 2 draws the comment from aprs_rx_frame

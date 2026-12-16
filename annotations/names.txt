@@ -615,8 +615,11 @@
 08077a0a aprs_sms_build_record
 080785b0 aprs_calc_dist_bearing
 08078620 aprs_rx_frame_process
+08079594 aprs_popup_page_step
 080796b0 aprs_info_index_read16
 080796ea aprs_info_store_scan
+08079904 aprs_info_record_read
+08079942 aprs_info_record_read_part
 0807a608 at1846_sdio_input
 0807a62a at1846_sdio_output
 0807a642 at1846_bit_delay
