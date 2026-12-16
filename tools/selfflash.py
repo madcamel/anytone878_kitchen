@@ -20,6 +20,7 @@ Range: blocks 0x08004000-0x080F4FFF. 0x080F5000+ (the app-managed area from 0x08
 0xFF, so stale bytes of an older, longer image don't survive.
 """
 import argparse
+import os
 import struct
 import subprocess
 import sys
@@ -87,9 +88,49 @@ class FlasherError(Exception):
     pass
 
 
-def cmd(t, op, a=0, x=0):
-    t.send(b"SF" + op.encode() + b"\0" + struct.pack("<II", a, x))
-    return parse(t.recv(), op)
+STRAY = b"SF?\xff" + bytes(8)   # the flasher's answer to an empty (zero-length) OUT packet
+DEBUG = bool(os.environ.get("SF_DEBUG"))
+STATS = {"strays": 0, "resends": 0, "late": 0}
+
+
+def recv_reply(t, op=None, tries=4):
+    """Next reply, skipping strays the flasher sends for an empty OUT packet ("?" 0xFF 0 0).
+    macOS's CDC driver can emit such packets; Linux doesn't. A real reply is never that."""
+    for _ in range(tries):
+        r = t.recv()
+        if DEBUG:
+            print("  rx %s" % r.hex(), file=sys.stderr)
+        if r == STRAY:
+            STATS["strays"] += 1
+            continue
+        if op not in (None, "C") and r[2:3] == b"C":
+            STATS["late"] += 1          # a late reply to a resent C (read-only, safe to drop)
+            continue
+        return parse(r, op)
+    raise FlasherError("only empty-packet strays from the flasher (%d)" % tries)
+
+
+def cmd(t, op, a=0, x=0, resends=3):
+    """Send a command and return its reply. P and C are read-only: a lost reply is retried by resending,
+    and a late reply to an earlier send (same op, other address) is dropped."""
+    pkt = b"SF" + op.encode() + b"\0" + struct.pack("<II", a, x)
+    n = resends + 1 if op in "PC" else 1
+    for i in range(n):
+        if DEBUG:
+            print("  tx %s" % pkt.hex(), file=sys.stderr)
+        t.send(pkt)
+        try:
+            while True:
+                st, ra, v = recv_reply(t, op)
+                if op == "C" and ra != a:
+                    STATS["late"] += 1
+                    continue
+                return st, ra, v
+        except FlasherError as e:
+            if "no reply" not in str(e) or i == n - 1:
+                raise
+            STATS["resends"] += 1
+            print("  no reply to %s %#x, resending (%d)" % (op, a, i + 1), file=sys.stderr)
 
 
 def parse(r, op=None):
@@ -107,7 +148,7 @@ def write_block(t, addr, data):
     if st:
         raise FlasherError("block %#x refused (status %d)" % (addr, st))
     t.send(data)
-    st, a, v = parse(t.recv(), "D")
+    st, a, v = recv_reply(t, "D")
     if st or a != addr:
         raise FlasherError("block %#x: status %d, error %#x (1 = data CRC, 3 = flash)" % (addr, st, v))
 
@@ -124,7 +165,8 @@ def flash_image(t, img, force=False, log=print):
         done += 1
         if done % 16 == 0:
             log("  %3d/%d blocks, %d written, %.0f s" % (i + 1, len(blocks), done, time.time() - t0))
-    log("wrote %d blocks, %d unchanged, %.1f s" % (done, skipped, time.time() - t0))
+    log("wrote %d blocks, %d unchanged, %.1f s (strays %d, resends %d, late %d)"
+        % (done, skipped, time.time() - t0, STATS["strays"], STATS["resends"], STATS["late"]))
     return done
 
 
@@ -212,28 +254,42 @@ def get_flasher(log=print):
     return r, start_flasher(r, log)
 
 
-def wait_app(log=print, timeout=40):
+def wait_app(log=print, timeout=60, grace=90):
+    """After a reset: wait for the app's debug channel. If it isn't back after `timeout` s, ask for a
+    power-cycle (on macOS a software reset sometimes leaves the USB link stale) and wait `grace` s more."""
     from radio import Radio
     t0 = time.time()
-    while time.time() - t0 < timeout:
+    last = None
+    asked = False
+    while time.time() - t0 < timeout + grace:
+        if not asked and time.time() - t0 > timeout:
+            asked = True
+            log("the radio hasn't reconnected yet. The flash itself is verified. Power-cycle the radio "
+                "now (the cable can stay in); waiting %d s more ..." % grace)
         time.sleep(2)
         try:
             r = Radio()
-        except (SystemExit, OSError, Exception):
+        except (SystemExit, OSError, Exception) as e:
+            last = "open: %r" % e
+            if DEBUG:
+                print("  wait_app %s" % last, file=sys.stderr)
             continue
         try:
             r.peek(APP, 4)
             log("app is back with the debug channel (%.0f s)" % (time.time() - t0))
             return True
-        except Exception:
-            pass
+        except Exception as e:
+            last = "peek: %r" % e
+            if DEBUG:
+                print("  wait_app %s" % last, file=sys.stderr)
         finally:
             try:
                 r.s.close(); r.lock.close()
             except Exception:
                 pass
-    log("no debug channel answering after %d s (an image without it, or the app did not start: "
-        "PTT+PF3 recovery)" % timeout)
+    log("no debug channel answering after %d s (last: %s). If the flash verified, check with "
+        "tools/radio.py mods before anything else: on macOS the reconnect after the reset can miss "
+        "while the radio is fine. Only if that fails too: PTT+PF3 recovery." % (timeout + grace, last))
     return False
 
 

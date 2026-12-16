@@ -4,7 +4,7 @@ Every tool imports this instead of hard-coding locations. Overrides via environm
   D878_ROOT      repo root (default: parent of tools/)
   D878_FW_DIR    directory holding the stock firmware files (default: <root>/firmware)
   D878_API       base URL of scripts/ghidra_serve.py's API (default: http://127.0.0.1:8081/)
-  D878_PORT      radio serial port (default: /dev/ttyACM0)
+  D878_PORT      radio serial port (default: /dev/ttyACM0; macOS: the one /dev/cu.usbmodem*)
   GHIDRA_INSTALL_DIR  Ghidra 12.x install (used by the shell scripts / service)
 """
 import os
@@ -18,6 +18,22 @@ CACHE = WORK / "cache"              # decompile cache (tools/dump.py), menu map 
 ANNOT = ROOT / "annotations"        # names.txt / globals.txt: the shared RE knowledge
 API = os.environ.get("D878_API", "http://127.0.0.1:8081/")
 PORT = os.environ.get("D878_PORT", "/dev/ttyACM0")
+
+
+def find_port():
+    """The radio's serial port, looked up each time (macOS renames it when it re-enumerates).
+    D878_PORT wins while it exists. On macOS otherwise the only /dev/cu.usbmodem*; with several, the
+    lowest-sorted one (set D878_PORT to choose). Elsewhere: D878_PORT or /dev/ttyACM0."""
+    import sys
+    env = os.environ.get("D878_PORT")
+    if env and os.path.exists(env):
+        return env
+    if sys.platform == "darwin":
+        # not glob: tools/glob.py shadows the stdlib module for every tool run from tools/
+        cands = sorted("/dev/" + n for n in os.listdir("/dev") if n.startswith("cu.usbmodem"))
+        if cands:
+            return cands[0]
+    return env or "/dev/ttyACM0"
 
 BASE = 0x08004000                   # app load address (16 KB bootloader below, not in the update file)
 CODE_END = 0x080A0000               # code below, strings/menus/tables above
