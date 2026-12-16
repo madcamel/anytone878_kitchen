@@ -9,7 +9,7 @@ from pathlib import Path
 
 NAME = "ais"
 VERSION = 1
-RAM = 3408
+RAM = 3424
 SOURCES = ["ais.c"]
 HOOKS = [
     dict(site=0x08004A4C, orig="032801d106f092f8", asm="nop\nnop\nbl {ais_tim6}", next="ais_next_tim6", stock="tim6_audio_zero_cross_period",
@@ -29,6 +29,8 @@ HOOKS = [
     dict(site=0x0802AB7A, orig="ddf754fd", asm="bl {ais_forbid}", why="ptt_press -> ptt_forbidden"),
     dict(site=0x0802AB8A, orig="ddf780fc", asm="bl {ais_forbid_other}", why="ptt_press -> ptt_forbidden_other"),
     dict(site=0x0806172A, orig="fff795fb", asm="bl {ais_apply_hi}", why="task_p7_rf_cmd -> rf_cmd_apply_hi (TX)"),
+    dict(site=0x08061730, orig="fef7a8fd", asm="bl {ais_apply_lo}",
+         why="task_p7_rf_cmd -> rf_cmd_apply_lo: our chip setup back right after the stock profile load"),
     dict(site=0x080847A2, orig="dcf759fb", asm="bl {ais_apply_hi}", why="DMR stack -> rf_cmd_apply_hi (TX)"),
 ]
 
@@ -38,7 +40,7 @@ import aisrx  # noqa: E402
 
 # struct state offsets (ais.c) the host uses: test_freq, then frames/repaired/injected/dropped
 OFF_TEST_FREQ, OFF_STATS, OFF_TRIPPED = 1580, 1588, 1164
-OFF_BASE, OFF_BASE_MMSI, OFF_CAND = 1576, 3396, 2176
+OFF_BASE, OFF_BASE_MMSI, OFF_CAND, OFF_REAPPLIED = 1576, 3396, 2176, 3400
 RAMCODE = 1152
 AIS_HZ = 16197500
 
@@ -58,9 +60,17 @@ def test(e, m, fw):
     import unicorn.arm_const as U
     s = m["syms"]
     chip = {0x30: 0x4026, 0x33: 0x4493, 0x58: 0x8085}
+    BOOT1 = {0: 0xB, 1: 0xB, 2: 0xB, 3: 0xB, 4: 0xC, 5: 0xC, 6: 0x14}   # page-1 0x00-0x06 as the radio boots
+    page1, page, pwm = dict(BOOT1), [0], []
     tim, frames, shows, texts, tx = [], [], [], [], []
-    e.stub(fw["at1846_read_reg"], lambda e: chip.get(e.arg(0), 0))
-    e.stub(fw["at1846_write_reg"], lambda e: chip.__setitem__(e.arg(0), e.arg(1)))
+    def wreg(e):
+        k, v = e.arg(0), e.arg(1)
+        if k == 0x7F:
+            page[0] = v
+        (page1 if page[0] else chip)[k] = v
+    e.stub(fw["at1846_read_reg"], lambda e: (page1 if page[0] else chip).get(e.arg(0), 0))
+    e.stub(fw["at1846_write_reg"], wreg)
+    e.stub(fw["frontend_tune_pwm_write"], lambda e: pwm.append(e.arg(0)))
     posts = []
     e.stub(fw["app_event_post"], lambda e: posts.append(e.arg(0)))
     for f in ("OSSemPend", "OSSemPost", "standby_sub_layout", "sides_reload_freqs", "rf_cmd_post", "tim6_audio_zero_cross_period"):
@@ -155,6 +165,9 @@ def test(e, m, fw):
     assert e.r8(fw["radio_settings"] + 0x2D) == 0, "dual watch not paused"
     assert posts == [0x7FFFFFFF], "screen not redrawn: %s" % posts
     assert chip[0x30] == 0x7026 and chip[0x33] == 0x44DD and chip[0x58] == 0x80E5 and chip[0x15] == 0x1F00, chip
+    assert all(page1[k] == 0x3F44 for k in range(16)) and page1[0x12] == 0xE0EB and page[0] == 0, page1
+    assert chip[0x0A] == 0x43A0, "page-1 table landed on page 0"
+    assert not pwm, "tracking filter moved off 162 MHz"
     e.w32(m["ram"] + OFF_TEST_FREQ, 0)
     p14()
     assert e.r8(fw["tim6_audio_mode"]) == 0 and e.r8(fw["radio_settings"] + 0x2D) == 1 and len(posts) == 2
@@ -182,6 +195,26 @@ def test(e, m, fw):
     chip.update({0x30: 0x4026, 0x33: 0x4493, 0x58: 0x8085})
     p14()
     assert chip[0x30] == 0x7026 and chip[0x33] == 0x44DD
+    # a stock RX command reloads the profile: ours is back before the task lets go of the bus
+    def reload(e):
+        chip.update({0x30: 0x4026, 0x33: 0x4493, 0x58: 0x8085})
+    e.stub(fw["rf_cmd_apply_lo"], reload)
+    n0 = e.r32(m["ram"] + OFF_REAPPLIED)
+    pwm.clear()
+    e.call(s["ais_apply_lo"], 1)
+    assert chip[0x30] == 0x7026 and chip[0x33] == 0x44DD and chip[0x58] == 0x80E5, chip
+    assert page1.get(0x07) == 0x3F44 and page[0] == 0 and pwm == [3600], (page1, pwm)
+    assert e.r32(m["ram"] + OFF_REAPPLIED) == n0 + 1
+    for f in ("rx_freq_10hz", "rx_freq_a"):
+        e.w32(fw[f], 14565000)
+    e.call(s["ais_apply_lo"], 1)
+    assert chip[0x33] == 0x4493, "profile changed off the AIS channels"
+    assert all(page1[k] == BOOT1[k] for k in range(7)) and page[0] == 0, "AGC table 0x00-0x06 not put back: %s" % page1
+    page1.update({k: 0x1111 for k in range(7)})     # nothing saved any more: later loads leave them alone
+    e.call(s["ais_apply_lo"], 1)
+    assert page1[0] == 0x1111
+    for f in ("rx_freq_10hz", "rx_freq_a"):
+        e.w32(fw[f], AIS_HZ)
 
     # status-row label: on while the main side is on AIS, cleared once on leaving
     label, fills = [], []

@@ -129,6 +129,7 @@ void aprs_rx_show(void);
 int  ptt_forbidden(void);                          /* ptt_press's TX admit checks: main / other side */
 int  ptt_forbidden_other(void);
 void rf_cmd_apply_hi(uint32_t cmd);                /* TX side of the RF command task */
+void rf_cmd_apply_lo(uint32_t cmd);                /* RX side: reloads the channel's chip profile */
 
 /* --- uC/OS-II --- */
 extern void *volatile OSTCBPrioTbl[64];

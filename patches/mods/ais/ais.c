@@ -10,6 +10,7 @@
  *   paint_standby           red "AIS" on the status row while the main side is on AIS
  *   paint_screen_0c         speed in knots, MMSI in place of altitude, full name on the ID line
  *   ptt_press / apply_hi    no transmitting at all in AIS mode
+ *   rf_cmd_apply_lo         our chip setup back right after every stock profile load
  *
  * Flash above 256 KB is slow on the GD32 (and mod code lives there): the interrupt and the CRC/repair
  * code are copied to RAM (section .ramtext, position-independent: no calls out of the section) and run
@@ -94,9 +95,13 @@ struct state {
     struct ship  ship[NSHIPS];
     char     text[32];
     uint32_t base_mmsi;                      /* the last of them, for the host */
+    uint32_t reapplied;                      /* profile loads undone by ais_apply_lo, for the host */
+    uint16_t agc_save[7];                    /* page-1 0x00-0x06 as found: stock profiles start at 0x07 */
+    uint16_t agc_saved;
 };
 #define S ((struct state *)MOD_RAM)
-_Static_assert(__builtin_offsetof(struct state, test_freq) == 1580 && __builtin_offsetof(struct state, tripped) == 1164,
+_Static_assert(__builtin_offsetof(struct state, test_freq) == 1580 && __builtin_offsetof(struct state, tripped) == 1164 &&
+               __builtin_offsetof(struct state, reapplied) == 3400,
                "update the offsets in mod.py");
 #define MAGIC 0x31736961u                   /* "ais1" in the last word of the slice: state initialised */
 #define MG (*(volatile uint32_t *)(MOD_RAM_END - 4))
@@ -594,22 +599,81 @@ static const uint16_t REGS[][2] = {
     {0x60, 0x101E}, {0x58, 0x80E5}, {0x0A, 0x43A0}, {0x15, 0x1F00},
 };
 
-/* the stock code reloads its own profile on every retune: check, and put ours back */
+/* Sensitivity, measured on real traffic (161.975): the stock page-1 AGC table turns the
+ * front-end gain down too early for weak signals; pinning every step at max gain (0x3F44, the table
+ * the stock wide-digital profile loads) gave ~4 dB more quieting. The tracking-filter table puts the
+ * PWM at ~3000 near 162 MHz but the response peaks near 3600 (~3 dB). Together: 12 shore-station
+ * decodes in 10 min against 0 without. Every stock profile load / retune rewrites the filter and
+ * page-1 0x07-0x12; 0x00-0x06 are ours to put back (agc_save) on the first load outside AIS mode. Side effect: the S-meter (RSSI) reads high in AIS mode. */
+#define AIS_PWM 3600u
+
+static void agc_table(void)
+{
+    at1846_write_reg(0x7F, 1);
+    if (!S->agc_saved) {
+        for (uint32_t k = 0; k < 7; k++)
+            S->agc_save[k] = (uint16_t)at1846_read_reg(k);
+        S->agc_saved = 1;
+    }
+    for (uint32_t k = 0x00; k <= 0x0F; k++)
+        at1846_write_reg(k, 0x3F44);
+    at1846_write_reg(0x12, 0xE0EB);
+    at1846_write_reg(0x7F, 0);
+}
+
+/* our register set over whatever profile the stock code loaded; caller holds at1846_bus_sem */
+static void chip_put(void)
+{
+    uint32_t r30 = at1846_read_reg(0x30);
+    if (!(r30 & 0x0020) || (r30 & 0xFFFF) == 0xFFFF)   /* RX off, or a bus glitch */
+        return;
+    for (uint32_t i = 0; i < sizeof REGS / sizeof REGS[0]; i++)
+        at1846_write_reg(REGS[i][0], REGS[i][1]);
+    agc_table();
+    if (is_ais(rx_freq_10hz))                          /* filter value measured at 162 MHz only */
+        frontend_tune_pwm_write(AIS_PWM);
+    r30 |= 0x3000;
+    at1846_write_reg(0x30, r30 & ~0x0020u);            /* 25 kHz filter takes effect on RX start */
+    at1846_write_reg(0x30, r30);
+}
+
+/* backstop for profile loads the hook below doesn't see (none known): check, and put ours back */
 static void chip_check(void)
 {
     uint8_t e;
     OSSemPend(at1846_bus_sem, 0, &e);
     uint32_t r30 = at1846_read_reg(0x30);
-    if (at1846_read_reg(0x33) != 0x44DD || at1846_read_reg(0x58) != 0x80E5 || (r30 & 0x3000) != 0x3000) {
-        if ((r30 & 0x0020) && (r30 & 0xFFFF) != 0xFFFF) {
-            for (uint32_t i = 0; i < sizeof REGS / sizeof REGS[0]; i++)
-                at1846_write_reg(REGS[i][0], REGS[i][1]);
-            r30 |= 0x3000;
-            at1846_write_reg(0x30, r30 & ~0x0020u);    /* 25 kHz filter takes effect on RX start */
-            at1846_write_reg(0x30, r30);
-        }
-    }
+    if (at1846_read_reg(0x33) != 0x44DD || at1846_read_reg(0x58) != 0x80E5 || (r30 & 0x3000) != 0x3000)
+        chip_put();
     OSSemPost(at1846_bus_sem);
+    if (is_ais(rx_freq_10hz))
+        frontend_tune_pwm_write(AIS_PWM);              /* a timer register: no bus lock needed */
+}
+
+/* out of AIS mode: the entries no stock profile writes go back as we found them; caller holds the bus */
+static void agc_restore(void)
+{
+    at1846_write_reg(0x7F, 1);
+    for (uint32_t k = 0; k < 7; k++)
+        at1846_write_reg(k, S->agc_save[k]);
+    at1846_write_reg(0x7F, 0);
+    S->agc_saved = 0;
+}
+
+/* task_p7_rf_cmd -> rf_cmd_apply_lo: every RX-side command (retune, key, popup, squelch machinery)
+ * reloads the channel's stock profile. Put ours back at once, still under the task's bus lock, instead
+ * of up to 100 ms later in p14: a 26 ms burst in that gap would meet the wrong filter and AGC. */
+void ais_apply_lo(uint32_t cmd)
+{
+    rf_cmd_apply_lo(cmd);
+    if (MG != MAGIC || S->tripped || rf_tx_active || screen_id == SCOPE_SCREEN)
+        return;
+    if (is_ais(rx_freq_10hz) || (S->test_freq && rx_freq_10hz == S->test_freq)) {
+        chip_put();
+        S->reapplied++;
+    } else if (S->agc_saved) {
+        agc_restore();
+    }
 }
 
 static void init(void)
