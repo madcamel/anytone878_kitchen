@@ -27,7 +27,8 @@ MOD_AREA = 0x080E7800   # patches/modbuild.py header
 
 
 class Radio:
-    def __init__(self, port=PORT, timeout=1.0):
+    def __init__(self, port=None, timeout=1.0):
+        fixed = self.fixed_port = port is not None
         # single user of the port at a time (dump vs. debug sessions)
         hcfg.OUT.mkdir(exist_ok=True)
         self.lock = open(hcfg.OUT / ".radio.lock", "w")
@@ -36,7 +37,9 @@ class Radio:
         except BlockingIOError:
             raise SystemExit("radio port busy (out/.radio.lock held)")
         self.lock.write(str(os.getpid())); self.lock.flush()
-        for _ in range(30):  # after END the radio reboots; wait for udev perms
+        for _ in range(30):  # after END the radio reboots; wait for udev perms (macOS: and a new name)
+            if not fixed:
+                port = hcfg.find_port()
             if os.access(port, os.R_OK | os.W_OK): break
             time.sleep(1)
         self.s = serial.Serial(port, 115200, timeout=timeout)
@@ -91,6 +94,8 @@ class Radio:
             pass
         port = self.s.port
         for _ in range(wait):
+            if not self.fixed_port:
+                port = hcfg.find_port()   # macOS may hand out a new name after a reboot
             if os.access(port, os.R_OK | os.W_OK):
                 try:
                     self.s = serial.Serial(port, 115200, timeout=self.s.timeout)
@@ -194,7 +199,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd")
     ap.add_argument("args", nargs="*")
-    ap.add_argument("--port", default=PORT)
+    ap.add_argument("--port", default=None, help="serial port (default: D878_PORT, or found)")
     ap.add_argument("--no-end", action="store_true", help="leave session open (no reboot)")
     ap.add_argument("--yes", action="store_true", help="confirm a write/flash/call")
     ap.add_argument("--skip-contacts", action="store_true", help="dump: skip the DMR ID database")
