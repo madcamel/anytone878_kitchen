@@ -107,6 +107,7 @@ Harness for reverse engineering and modifying the AT-D878UV (and UVII) V4.00 fir
 - **Debug channel v2** (baseline in every image): `D0` peek / `D1` poke / `D2` call, served even during TX, ~1800 req/s. USB IRQ → pends IRQ 25 → posts p3. `radio.py peek/poke/call` (calls run in the USB task: OS calls are legal there).
 - `radio.py key` injects keys (0x0D Menu, 0x0E Exit, 0x0F/0x10 Up/Down, 0x11/0x12 knob, 0x13/0x14 P1/P2, 0x15–0x17 PF1–3, 0x18/0x19 PTT). **First key after idle only wakes the backlight.** `radio.py screen` shows screen/menu path.
 - Scratch RAM: 0x20015720–0x20017FFF is free (mod RAM pool).
+- Stock RAM map: RW 0x20000000–0x2000189C, ZI to 0x20015720 (zeroed each boot, so stack high-water = lowest nonzero byte, readable live with `peek`). **`AppTaskStart` (prio 30) ends in `OSTaskSuspend(30)` and nothing calls `OSTaskResume`/`Del`/`ChangePrio`: its 2 KB stack 0x2000189C–0x2000209C is dead after boot** (boot touches only the top ~170 B). The p10/p14/p8 stacks are 4 KB each (tops 0x20003B34/0x20007634/0x20009F10; mod hooks run on p10/p14) and peak at 270–750 B; MSP (ISRs) 0x20014F20–0x20015720 peaks at 556 B. Long zero runs elsewhere are mostly zero-valued globals and empty queues, not free RAM.
 - **Flashing:** always `tools/flash.py`. Self-flash (debug channel, buttonless) if the running image has the `selfflash` mod (`patches/mods/selfflash/OVERVIEW.md`), else bootloader (PTT+PF3). PTT+PF1 = factory init (wipes settings; not needed for same-version patches).
 
 ## SCT3258 (`docs/ref/SCT3258/CT3258_DRIVER_GUIDE.md`)
