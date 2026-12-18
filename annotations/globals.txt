@@ -236,3 +236,7 @@
 20002B04 qx_cmd_text            u8[32] # text of a DMR "QX CMD nnn" remote command (built for 008, shown in popup 0x3C)
 20000C9D scan_mode              u8     # 0 off, 1 VFO, 2 mem, 3/4 other; scan_start/scan_stop
 20000C94 scan_dwell_10ms        u16    # per-step countdown, dec in tmr_10ms_dmr_cb; scan_dwell_reset loads 4 (0x14 if radio_settings[0x21]), 0xDC/1000/200 on activity
+20008A74 scan_list              u16[50] # channel numbers of the active scan list (0xFFFF = empty)
+200003A4 scan_idx               u8     # index into scan_list; 0x32 = the selected channel slot
+200003EB scan_list_count        u8
+20000C9F scan_dir               u8     # 1 up, 0 down
