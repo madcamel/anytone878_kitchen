@@ -125,6 +125,8 @@ enumerates as GD32 VID 28e9:018a (`/dev/ttyACM0` unless `D878_PORT` says otherwi
     tools/radio.py dump out/nand.bin          # whole SPI NAND (~15 min at ~150 KB/s), resumable
     tools/radio.py dump out/nand.bin --skip-contacts   # skip the DMR ID database (~half the time)
     tools/radio.py read 0x2fa0000 0x100       # hexdump a range
+    tools/scanlist.py show                    # scan lists: name, Revert Channel, members (radio reboots)
+    tools/scanlist.py revert 1 --yes          # set Revert Channel on all lists in use (codeplug write, verified)
 
 Raw protocol, if you need it: `PROGRAM` → `QX 06`; `R` + BE32 addr + len → `W addr len data sum8 06`;
 `END` reboots. Reads are side-effect-free. **Never** send `W`, `H`, `0x01`, `0xA4` or `Y` casually:
@@ -147,6 +149,11 @@ the first four write flash, and `Y` keys the transmitter. Only one program may h
 - Resources: NAND matches icon pack `D878_ICON_V1.23` (42 segments, `.CDI` = 278-byte records
   name[256] + nand addr + len + pad). Its `lcdfront_check.bin` at NAND 0x3E0000 (`55 56 .. 5E`) is the
   signature V4.00 checks at boot (`FUN_08021162`); if missing, the app forces firmware-receive mode.
+- **Codeplug writes (`W`, as the CPS does them)** work per 128 KB slot of an A/B pair (even slots, bit 17
+  clear, 0x800000–0x2EFFFFF): the first `W` into a slot erases the *inactive* bank of that pair, later `W`s
+  program it, and `END` commits (marks it active, `nand_ab_sync_all`) and reboots. So changing one byte
+  means resending the whole slot's non-blank pages, with the 12 bank-marker bytes at the slot end sent as
+  0xFF. `tools/scanlist.py` does this (backup of each slot in `out/scanlist/`, read back after the reboot).
 
 ## 9. Firmware update path
 

@@ -28,6 +28,7 @@ Just tell your AI agent to apply any of these included mods to your firmware (de
 * **KISS TNC over USB:** Run APRS clients, packet BBS, or Winlink over your standard programming cable. Toggle it right from the main menu.
 * **AIS Ship Receiver:** Park on 161.975 or 162.025 MHz and find out what that ship is: name, MMSI, course, speed and distance, saved to your APRS inbox. (Tested with simulated ships so far, not yet real ones.)
 * **Fast Scan:** Memory and VFO scan run about 4–6× faster. A quick signal check skips the dead channels, and the radio's own squelch still decides where it stops.
+* **Scan Stays Put:** Stop a memory scan and the radio stays on the channel you were hearing, instead of jumping back to where the scan started.
 * **Knob Scroll for Menus:** Use the top channel knob to scroll menus just like the Up/Down keys.
 * **Invent Your Own:** Ask the AI things like *"Change the low-battery warning threshold"* or *"Make P1 toggle scan,"* and watch it find the memory hooks and patch it.
 
@@ -65,7 +66,7 @@ The baseline debug firmware is band-unlocked (region 1) and adds the hooks the a
 
 ### Where to Go Next
 
-* **[Features & Usage](docs/features.md):** How to operate the waterfall scope, fast scan, knob menus, KISS TNC and AIS receiver on the radio.
+* **[Features & Usage](docs/features.md):** How to operate the waterfall scope, fast scan, scan stop, knob menus, KISS TNC and AIS receiver on the radio.
 * **[Setup & Internals](docs/setup.md):** Install steps, safety rules, and how the memory-hooking harness works
 
 ### License

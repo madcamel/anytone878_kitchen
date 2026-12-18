@@ -50,6 +50,20 @@ resume a scan exactly as before.
 - Not sped up: priority channel checks, and the one step where a VFO scan without a scan range jumps to the
   next band (stock speed).
 
+## Stop a scan where it is
+
+Build the `scanstay` mod into your image (`patches/modbuild.py tnc ais scope knobmenu fastscan scanstay selfflash`;
+it combines with every other mod) and flash it. Stock firmware returns to the channel the scan started from when
+you stop a memory scan. With the mod, the radio stays on the channel the scan was on.
+
+- It only works when that channel is in the zone you're in. A scan list member from another zone still goes back
+  to the starting channel (staying on it would need a zone switch, which the mod doesn't do).
+- VFO scan already stops on the frequency it was on in stock firmware.
+- Transmitting during a scan is a codeplug setting, not this mod: the scan list's **Revert Channel**.
+  The factory default, *Selected*, transmits on the starting channel. *Selected + TalkBack* transmits on the
+  channel the scan is parked on. `tools/scanlist.py show` lists your scan lists with their setting, and
+  `tools/scanlist.py revert 1 --yes` sets *Selected + TalkBack* on all of them (the radio reboots).
+
 ## KISS TNC
 
 Build the `tnc` mod instead of `aprs_rx` (it includes the APRS decoder, so the two are either/or):

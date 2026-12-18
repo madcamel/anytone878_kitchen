@@ -96,6 +96,9 @@ uint32_t scan_idx_next_valid(uint32_t idx, uint32_t dir);   /* first used, non-d
 int  scan_idx_is_priority(void);                   /* scan_idx is a priority channel */
 void scan_dwell_reset(void);                       /* end of a stock step: dwell 40 ms, step state cleared */
 void scan_rec_load(void);                          /* scan_list[scan_idx] (or the selected slot) -> cur_chan_rec */
+void scan_stop(void);                              /* memory: reloads zone_chans[zone_pos_saved()] and applies it */
+uint32_t zone_pos_saved(uint32_t zone, uint32_t side);   /* zone's saved position from NAND 0x2500100/0x2500300 */
+extern volatile uint8_t  zone_pos_a, zone_pos_b;   /* live zone position per side (chan_rec_save_current target) */
 void keypad_scan(void);                            /* p14 key poll: matrix read, debounce, posts released keys
                                                       to p10 and waits until handled (key_post_wait) */
 void chan_change_ui_post(void);                    /* standby redraw after a channel change (what stock scan posts) */
