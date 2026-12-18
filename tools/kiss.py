@@ -9,7 +9,7 @@
   kiss.py raw HEX                    write raw bytes (e.g. a hand-made KISS frame)
 
 For real packet work (BBS, Winlink, APRS clients) point the application at the serial port as a
-KISS TNC, e.g.  kissattach /dev/ttyACM0 radio  (any baud: it's USB CDC).
+KISS TNC (any baud: it's USB CDC). Mainline Linux dropped kernel AX.25 (kissattach) in 2026.
 """
 import struct
 import sys

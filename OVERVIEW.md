@@ -12,7 +12,7 @@ Harness for reverse engineering and modifying the AT-D878UV (and UVII) V4.00 fir
 
 ## Status
 - ~700/3100 functions named, ~60 RAM globals. Mapped: hardware, RTOS, tasks/timers, RF command path, band limits, menu/UI, PC link, SCT3258 protocol.
-- On hardware: band-unlock r1 (UV + UVII; `docs/patch.md`), debug channel (peek/poke/call/key over USB in normal operation), self-flash, mods `aprs_rx`, `tnc` (digipeats heard back), `scope`, `knobmenu`, `ais` (HackRF + real shore stations; below RTL-SDR sensitivity), `fastscan` (memory + VFO scan; HackRF ground truth vs stock), `scanstay`.
+- On hardware: band-unlock r1 (UV + UVII; `docs/patch.md`), debug channel (peek/poke/call/key over USB in normal operation), self-flash, mods `aprs_rx`, `tnc` (digipeats heard back), `scope`, `knobmenu`, `ais` (real ships, HackRF, shore stations; below RTL-SDR sensitivity), `fastscan` (memory + VFO scan; HackRF ground truth vs stock), `scanstay`.
 - **Doesn't work:** AM receive (AT1846S is FM-only, no I/Q; SCT3258 I/Q mode needs Sicomm's own RF chip). 100–129.8 MHz and >570 MHz (no VCO divider for them).
 - Next ideas: DMR data sniffer (copy `DIGC_DATA_FRAME` bursts to a RAM ring); flat discriminator audio (AT1846S reg 0x58 bypasses); emulator for UI patch testing.
 - Unknowns: RF cmd codes 4/5/6/8–0x0C/0x10/0x11/0x14–0x16; ops behind `sct_query`/`sct_command`; SCT fields 0x07/0x3B/0x73; I2C device 0x3A; ADC PC2; full codeplug layout (partial: `docs/ref/anytone-flash-tools`); USB device lib names; AT1846S 280–400 MHz; where the menu highlight is held.

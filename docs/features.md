@@ -1,8 +1,12 @@
 # Features: how to use them
 
+All the mods below work together. Build the ones you want, always with `selfflash`
+(e.g. `patches/modbuild.py tnc ais scope knobmenu fastscan scanstay selfflash`), and flash with
+`tools/flash.py out/<build>`. `tnc` already contains `aprs_rx`, so pick one of those two.
+
 ## Waterfall scope
 
-Flash an image with the `scope` mod (`patches/modbuild.py aprs_rx scope`, or just `scope`). Then give it a key:
+Flash an image with the `scope` mod (`patches/modbuild.py scope selfflash`). Then give it a key:
 Menu → Settings → Radio Set → Key Func → pick any PF1/PF2/PF3/P1/P2, short or long press → **Predicting**.
 "Predicting" does nothing on V4.00, so the mod hijacks it. Yes, it still says Predicting in the menu.
 Stock firmware hides it from the key lists; the mod puts it back, second from the bottom (just above Sq Level),
@@ -20,16 +24,14 @@ Leave without tuning and the radio is exactly as you left it. A row takes about 
 
 ## Knob scrolls menus
 
-Build the `knobmenu` mod into your image (`patches/modbuild.py aprs_rx scope knobmenu`; it combines with
-every other mod) and flash it. Then the channel knob scrolls the menu and the quick pick lists like Up/Down:
+Build the `knobmenu` mod into your image and flash it. Then the channel knob scrolls the menu and the quick pick lists like Up/Down:
 clockwise moves down, counter-clockwise moves up. Everywhere else the knob does what it
 always did (channel/VFO steps in standby, cursor in the scope). Nothing to set up on the radio. To flip the direction,
 swap `KEY_DOWN`/`KEY_UP` in `patches/mods/knobmenu/knobmenu.c`.
 
 ## Fast scan
 
-Build the `fastscan` mod into your image (`patches/modbuild.py tnc ais scope knobmenu fastscan selfflash`; it combines
-with every other mod) and flash it. Nothing to set up: memory scan and VFO scan just run faster. Start, stop and
+Build the `fastscan` mod into your image and flash it. Nothing to set up: memory scan and VFO scan just run faster. Start, stop and
 resume a scan exactly as before.
 
 - **How:** stock checks one channel every ~0.2 s because it fully switches to each one. The mod takes a quick
@@ -52,8 +54,7 @@ resume a scan exactly as before.
 
 ## Stop a scan where it is
 
-Build the `scanstay` mod into your image (`patches/modbuild.py tnc ais scope knobmenu fastscan scanstay selfflash`;
-it combines with every other mod) and flash it. Stock firmware returns to the channel the scan started from when
+Build the `scanstay` mod into your image and flash it. Stock firmware returns to the channel the scan started from when
 you stop a memory scan. With the mod, the radio stays on the channel the scan was on.
 
 - It only works when that channel is in the zone you're in. A scan list member from another zone still goes back
@@ -64,18 +65,28 @@ you stop a memory scan. With the mod, the radio stays on the channel the scan wa
   channel the scan is parked on. `tools/scanlist.py show` lists your scan lists with their setting, and
   `tools/scanlist.py revert 1 --yes` sets *Selected + TalkBack* on all of them (the radio reboots).
 
+## APRS receive
+
+Build the `aprs_rx` mod into your image and flash it (`tnc` includes it). Any 878UV then decodes analog APRS
+itself, no Bluetooth module needed, on channels with **APRS Receive** on in the channel settings. Packets pop up
+like stock APRS and land in the inbox: Menu → APRS → *Ana APRS Info*.
+
+- **Each inbox entry has several pages.** Open an entry and press **Up/Down** to page through it. Nothing on
+  the screen hints at this, so it's easy to miss.
+- If nothing shows up, check the APRS *Info Filter* (it only lets listed callsigns through when on).
+
 ## KISS TNC
 
-Build the `tnc` mod instead of `aprs_rx` (it includes the APRS decoder, so the two are either/or):
-`patches/modbuild.py tnc scope knobmenu selfflash`, then flash it. A new last row appears in the
+Build the `tnc` mod into your image and flash it. It includes the APRS decoder, so leave `aprs_rx` out. A new last row appears in the
 main menu, **TNC Mode: Off** (with its own icon); press Enter to toggle it. While it's on, a red
 **TNC** shows in the top status row. Turning it on switches dual watch off and makes the main channel
 analog (a DMR channel or VFO keeps its frequency); turning it off puts both back exactly as they were.
 TNC mode survives power cycles: it's saved with the radio's settings and comes back on at power-up.
 
 While it's on, the USB serial port is a 1200 baud AFSK KISS TNC. Point any KISS application at
-`/dev/ttyACM0` (the baud rate doesn't matter): APRS clients, `kissattach /dev/ttyACM0 radio` for the
-Linux AX.25 stack, BBS and Winlink clients. Full-length AX.25 frames work both ways, connected mode
+`/dev/ttyACM0` (the baud rate doesn't matter): APRS clients, BBS and Winlink clients, or anything
+else that speaks KISS. (Mainline Linux dropped its kernel AX.25 stack in 2026, so `kissattach` is gone
+from current kernels; userspace KISS clients are unaffected.) Full-length AX.25 frames work both ways, connected mode
 included.
 
 - **Receive:** decodes on the main channel (no need for "APRS Receive"). Frames also still go to the radio's own APRS inbox on channels with APRS Receive on.
@@ -96,11 +107,9 @@ included.
 
 ## AIS ship receiver
 
-See which ships are around you. Receive only, ships only, and so far tested only with simulated ships
-sent by a HackRF, not real ones.
+See which ships are around you. Receive only, ships only.
 
-Build it alone (`patches/modbuild.py ais knobmenu selfflash`) or with the other mods
-(`patches/modbuild.py tnc ais scope knobmenu selfflash`), then flash with `tools/flash.py`.
+Build the `ais` mod into your image and flash it.
 
 ### Listening
 
@@ -136,15 +145,11 @@ Names are sent only about every 6 minutes, so a ship that passes quickly may sho
 Ships are saved in the APRS inbox (Menu → APRS → *Ana APRS Info*), listed by the last 6 digits of the
 MMSI, so you can leave the radio listening and check afterwards. A new entry is made when a ship first
 appears and when its name arrives, then at most every 10 minutes while it is still heard (without a
-popup). The inbox survives power-off and drops the oldest entries when it fills. If nothing shows up,
+popup). Press **Up/Down** inside an entry to see its other pages (see APRS receive). The inbox survives power-off and drops the oldest entries when it fills. If nothing shows up,
 turn the APRS *Info Filter* off and make sure position reports are enabled.
 
 The mod itself tracks the 16 most recently heard ships. In a busier spot, a ship that drops off that
 list pops up again as new.
 
-### With the other mods
-
-- `tnc` and `aprs_rx`: they work as usual on other frequencies and pause while you're on an AIS
-  frequency. Switch TNC mode on while you're somewhere else, or it may not restore dual watch.
-- `scope`: fits in the same image, including together with `tnc`.
-- `capture`: can't be combined.
+APRS decoding (`tnc`, `aprs_rx`) pauses while you're on an AIS frequency. Switch TNC mode on while you're
+somewhere else, or it may not restore dual watch.
