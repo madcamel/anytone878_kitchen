@@ -6,7 +6,7 @@
 ![The waterfall scope, APRS receive and TNC mode, captured from the radio's own screen](docs/img/demo.gif)
 
 > **⚠️ Looking for a `.bin` file to download?**  
-> **There isn't one here.** Because of copyright and the number of hardware variants, this repo does not distribute pre-built firmware. Instead, **it turns an AI coding tool (like Claude Code) into an expert AnyTone firmware engineer.** You feed it your stock AnyTone 4.00 firmware file, tell it which mods you want (or invent new ones), and it patches, compiles, and flashes the radio for you.
+> **There isn't one here.** This repo does not distribute pre-built firmware. Instead, **it turns an AI coding tool (like Claude Code) into an expert AnyTone firmware engineer.** You feed it your stock AnyTone 4.00 firmware file, tell it which mods you want (or invent new ones), and it patches, compiles, and flashes the radio for you.
 
 ---
 
@@ -19,22 +19,23 @@ An actual human here, writing this with my fleshy phalanges. There are too many 
 
 ---
 
-### What You Can Build Out of the Box
+### Included modifications
 
-Just tell your AI agent to apply any of these included mods to your firmware (details in [Features](docs/features.md)):
+Just tell your AI agent to apply any (or all) of these included mods to your firmware (details in [Features](docs/features.md)):
 
-* **Waterfall Spectrum Scope:** Live RF spectrum waterfall right on the radio's screen, with tuning ability.
+* **Waterfall Spectrum Scope:** Live, tunable RF spectrum waterfall right on the radio's screen.
 * **Software APRS Decoder:** Add APRS RX to *any* 878UV. No Bluetooth module required.
-* **KISS TNC over USB:** Run APRS clients, packet BBS, or Winlink over your standard programming cable. Toggle it right from the main menu.
-* **AIS Ship Receiver:** Park on 161.975 or 162.025 MHz and find out what that ship is: name, MMSI, course, speed and distance, saved to your APRS inbox. (Tested with simulated ships so far, not yet real ones.)
-* **Fast Scan:** Memory and VFO scan run about 4–6× faster. A quick signal check skips the dead channels, and the radio's own squelch still decides where it stops.
-* **Scan Stays Put:** Stop a memory scan and the radio stays on the channel you were hearing, instead of jumping back to where the scan started.
+* **KISS TNC over USB:** Run APRS clients, packet BBS, or Winlink over your standard programming cable.
+* **AIS Marine Receiver:** Park on 161.975 or 162.025 MHz and receive ship beacons. Name, MMSI, course, speed and distance to the APRS inbox.
+* **Fast Scan:** Memory and VFO scan run about 4–6× faster.
+* **Scan Stays Put:** Memory scan no longer reverts to starting channel when stopped. Scan is useful now.
 * **Knob Scroll for Menus:** Use the top channel knob to scroll menus just like the Up/Down keys.
-* **Invent Your Own:** Ask the AI things like *"Change the low-battery warning threshold"* or *"Make P1 toggle scan,"* and watch it find the memory hooks and patch it.
 
 **Bonus PC-driven toys** *(works with just the baseline debug firmware—nothing extra to flash)*:
-* `tools/scope.py` — Full UHF waterfall right in your Linux terminal (a few seconds per sweep). It's no SDR, but it's free.
+* `tools/scope.py` — Full waterfall right in your Linux terminal (a few seconds per sweep). It's no SDR, but it's free.
 * `tools/txaudio.py` — Transmit a WAV file or text-to-speech straight from your PC over the data cable.
+
+**Invent Your Own:** Ask the AI things like *"Build a Snake game"* or *"Add local police/fire to my codeplug in their own group"*. It could probably even get Doom running.
 
 ---
 
@@ -45,7 +46,6 @@ Just tell your AI agent to apply any of these included mods to your firmware (de
 3. **A Linux PC** (native or WSL/VM with USB passthrough).
 4. **An AI coding agent** like **Claude Code** or **OpenAI Codex CLI** (use a good model).
 
-*The radio's bootloader is never touched. If you ever want to go back, official stock firmware is always one flash away.*
 
 ---
 
@@ -58,9 +58,11 @@ Just tell your AI agent to apply any of these included mods to your firmware (de
    * *"Back up my radio, then build and flash the baseline debug firmware using my 4.00 file."*
    * Once that's done, say: *"Apply the waterfall scope and knob-scroll mods, then flash my radio."*
 
-The baseline debug firmware is band-unlocked (region 1) and adds the hooks the agent uses to talk to the radio. The first flash goes through the bootloader (hold PTT+PF3 when asked); after that, flashing is buttonless.
+The baseline debug firmware adds the hooks the agent uses to talk to the radio. The first flash goes through the bootloader (hold PTT+PF3 when asked); after that, flashing is buttonless.
 
-*(PS: If you hate AI and want to do it the old-fashioned way, the docs here are thorough enough to patch and flash manually. It's a slog, but totally doable.)*
+*The radio's bootloader is never touched. This means the radio can't be bricked. Official stock firmware is always one flash away.*
+
+*(PS: If you hate AI and want to apply the included mods the old-fashioned way, the docs here are thorough enough to patch and flash manually. It's a slog, but totally doable.)*
 
 ---
 
