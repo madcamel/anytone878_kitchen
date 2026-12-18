@@ -20,7 +20,7 @@ Needs `clang` (the system clang 14 works; it only compiles, the harness links).
 |---|---|---|
 | Mod area header | flash 0x080E7800 | `D878MODS`, format, count, then one 32-byte entry per mod (name, version, boot-RAM length, code and RAM ranges) |
 | Mod code | flash 0x080E7C00 … 0x080F57FF | ~55 KB; past the end of the stock image, never touched by the firmware |
-| Mod RAM | 0x20015720 … 0x20017FFF | ~10 KB above the initial stack pointer; each mod gets its own slice |
+| Mod RAM | initial SP … 0x20017FFF | above the image's initial stack pointer: 0x20015720 on the D878UV (~10 KB), 0x20015858 on the D878UVII (312 B less); each mod gets its own slice |
 | Boot RAM | 0x200018A0 … 0x20001EFF | 1.6 KB of the startup task's stack, unused once the radio has booted; zeroed at every boot. For buffers only needed after boot (scope's task stack, fastscan's frequency cache) |
 
 Patched images are therefore longer than stock (the area is padded with 0xFF, which also wipes
@@ -64,10 +64,10 @@ chains this way with `tnc` or `aprs_rx`.
 
 | Mod | What | Notes |
 |---|---|---|
-| `aprs_rx` | analog APRS receive on the MCU (`docs/aprs.md`) | either/or with `capture` (TIM6 dispatch) and `tnc`; chains with `ais` |
-| `tnc` | KISS TNC on the USB port, AFSK1200, full-length AX.25 (APRS, BBS, Winlink); main-menu row "TNC Mode" with its own icon; host tool `tools/kiss.py` (`docs/aprs.md`) | includes `aprs_rx.c` (same demod and hooks), so either/or with `aprs_rx` and `capture`; chains with `ais` |
+| `aprs_rx` | analog APRS receive on the MCU (`docs/aprs.md`) | either/or with `capture` (TIM6 dispatch) and `tnc`; chains with `ais`; not for radios with the APRS board (UVII, `--hw-aprs`) |
+| `tnc` | KISS TNC on the USB port, AFSK1200, full-length AX.25 (APRS, BBS, Winlink); main-menu row "TNC Mode" with its own icon; host tool `tools/kiss.py` (`docs/aprs.md`). With the APRS board (UVII, `--hw-aprs`) it receives the board's frames instead | includes `aprs_rx.c` (same demod and hooks), so either/or with `aprs_rx` and `capture`; chains with `ais` |
 | `ais` | AIS receive (ships only) on 161.975/162.025 MHz, shown in the stock APRS popup and inbox (`docs/features.md`) | chains with `tnc` or `aprs_rx`; either/or with `capture`; fits beside `tnc` + `scope` |
-| `capture` | squelch-triggered RX audio recorder for APRS development (`tools/aprscap.py`) | either/or with `aprs_rx` and `tnc` |
+| `capture` | squelch-triggered RX audio recorder for APRS development (`tools/aprscap.py`); D878UV only (doesn't fit the UVII's mod RAM) | either/or with `aprs_rx` and `tnc` |
 | `scope` | on-radio spectrum waterfall of the current band (VHF / mid / UHF); open with key function 55 "Predicting" on any PF/P key, knob = cursor, P2 = zoom in (finest level tunes the VFO there; from channel mode it switches to VFO first), P1 = zoom out / exit, Exit exits, PTT exits and transmits. Without a tune the radio is left exactly as it was (`patches/mods/scope/hwtest.py` diffs it on hardware) | combines with either; hooks p10 key/PTT calls and p12 `ui_render` |
 | `fastscan` | faster memory and VFO scan: a quick RSSI probe skips quiet channels, stock still decides every stop (squelch, tones, resume); the display walks through the channels being checked (`docs/features.md`) | combines with all; hooks `scan_mem_step`/`vfo_step` and the standby painter; 280 B RAM + 312 B boot RAM |
 | `knobmenu` | the channel knob scrolls the menu (screen 0x0D), quick list pickers (0x0F) and screen 0x1C as Down (clockwise) / Up (counter-clockwise); all other screens get the stock knob keys | combines with all; hooks the two `key_post_wait` calls in `encoder_poll` (p14), no RAM |

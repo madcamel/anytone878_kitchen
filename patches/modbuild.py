@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 """Build a firmware image = baseline (band-unlock r1 + debug channel) + any set of mods.
 
-    .venv/bin/python -I patches/modbuild.py MOD [MOD...]     -> out/D878UV_V4.00_base+MOD+.../
+    .venv/bin/python -I patches/modbuild.py [--model uvii] [--hw-aprs|--no-hw-aprs] MOD [MOD...]  -> out/D878UV_V4.00_base+MOD+.../
     .venv/bin/python -I patches/modbuild.py --list
 
+--model uvii builds for the D878UVII: same mods, same UV addresses in mods and annotations/, translated
+by patches/model.py (hook sites, firmware symbols, stock RAM end); emulation tests run on the UVII image.
+--hw-aprs / --no-hw-aprs: the radio has the APRS board (default: yes on the UVII, no on the UV; a few
+UVs have it too). With it, hooks marked sw_aprs=True are left out, sources see HW_APRS=1, a mod with
+HW_APRS_REFUSE is refused, and the output directory gets "_hwaprs"/"_swaprs" when that isn't the model's default.
+
 Baseline: out/D878UV_V4.00_bandunlock_r1_dbg2 (patches/mkpatch_bandunlock.py uv, then
-patches/mkpatch_debug.py); those two stay in place in dead library code and are always present.
+patches/mkpatch_debug.py; for the UVII both with uvii); those two stay in place in dead library code and are always present.
 
 Mods live in patches/mods/<name>/: mod.py (NAME, VERSION, RAM bytes, optional RAM_BOOT bytes, SOURCES,
 HOOKS, test()) and C
@@ -21,7 +27,7 @@ Mod area (flash after the stock image, never touched by the app; see OVERVIEW "I
                          {char name[12]; u16 version; u16 boot_len; u32 code; u32 code_len; u32 ram; u32 ram_len}
   0x080E7C00..           mod code, 16-byte aligned, in command-line order
   ..0x080F57FF           0xFF padding (overwrites stale data from older firmware: deterministic flash)
-Mod RAM: 0x20015720-0x20017FFF (above the initial SP), slices 8-byte aligned in command-line order.
+Mod RAM: initial SP (UV 0x20015720, UVII 0x20015858)-0x20017FFF, slices 8-byte aligned in command-line order.
 Boot RAM (RAM_BOOT): 0x200018A0-0x20001EFF, the bottom of AppTaskStart's 2 KB stack, which is dead once
 that task suspends itself for good at the end of boot (it only ever touches the top ~170 B). Zeroed at
 every boot (stock ZI), so nothing survives a reset; for buffers used after boot (scope's task stack).
@@ -58,24 +64,27 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "tools"))
 import elflink  # noqa: E402
 import hcfg  # noqa: E402
+import model as MODEL  # noqa: E402
 import modemu  # noqa: E402
 
 BASE = hcfg.BASE
-STOCK = hcfg.fw_path("uv")
-STOCK_SHA = hcfg.MODELS["uv"]["sha256"]["CDD"]
-BASELINE = hcfg.OUT / "D878UV_V4.00_bandunlock_r1_dbg2/D878UV_V4.00_bandunlock_r1_dbg2.bin"
-BASELINE_SHA = "52ad22053fbfa64615bada2bbf5242b5e9630430049aab1244cb2538e2a033c8"
-STEM = "D878UV_V4.00_20250725"
 MODS = HERE / "mods"
+BASELINE_SHA = {"uv": "52ad22053fbfa64615bada2bbf5242b5e9630430049aab1244cb2538e2a033c8",
+                "uvii": "86b9c9bcefbb89b3040be348ebcf0b9cb0c5bffd45940f6c8f073f9889aa0749"}
 
-IMG_END = 0x080E7600
+
+def baseline_path(model):
+    p = "%s_bandunlock_r1_dbg2" % hcfg.MODELS[model]["stem"].rsplit("_", 1)[0]
+    return hcfg.OUT / p / (p + ".bin")
+
+
 AREA = 0x080E7800
 AREA_END = 0x080F5800            # firmware's own SPI->flash copy area starts here (FUN_0807CE86)
 CODE0 = 0x080E7C00
 MAGIC = b"D878MODS"
 FORMAT = 1
 MAX_MODS = (CODE0 - AREA - 16) // 32
-RAM0, RAM_END = 0x20015720, 0x20018000
+RAM_END = 0x20018000                            # mod RAM: from the image's initial SP (stock RAM end) to here
 BOOT0, BOOT_END = 0x200018A0, 0x20001F00        # AppTaskStart stack bottom; ~400 B margin below its boot high-water
 CFLAGS = ["--target=thumbv7em-none-eabi", "-mcpu=cortex-m4", "-mthumb", "-mfloat-abi=soft", "-Os",
           "-ffreestanding", "-fno-builtin", "-fomit-frame-pointer", "-nostdlib", "-fno-common", "-fno-pic",
@@ -97,14 +106,15 @@ def load_mod(name):
     return m
 
 
-def firmware_symbols():
-    """name -> (addr, is_function) from annotations/."""
+def firmware_symbols(model="uv"):
+    """name -> (addr, is_function) from annotations/ (or the model's translated copy)."""
     out = {}
-    for line in (hcfg.ROOT / "annotations/names.txt").read_text().splitlines():
+    d = MODEL.get(model).annot
+    for line in (d / "names.txt").read_text().splitlines():
         f = line.split()
         if len(f) == 2:
             out[f[1]] = (int(f[0], 16), True)
-    for line in (hcfg.ROOT / "annotations/globals.txt").read_text().splitlines():
+    for line in (d / "globals.txt").read_text().splitlines():
         f = line.split("#")[0].split()
         if len(f) >= 2:
             out[f[1]] = (int(f[0], 16), False)
@@ -124,7 +134,7 @@ def boot_len(m):
     return getattr(m, "RAM_BOOT", 0)
 
 
-def compile_mod(m, tmp):
+def compile_mod(m, tmp, hw_aprs=False):
     objs = []
     gen = Path(tmp) / ("gen_" + m.NAME)                 # mod.prebuild(gen) may write generated headers here
     gen.mkdir(exist_ok=True)
@@ -133,7 +143,7 @@ def compile_mod(m, tmp):
     for src in m.SOURCES:
         o = Path(tmp) / (m.NAME + "_" + Path(src).stem + ".o")
         subprocess.run(["clang", *CFLAGS, "-I", str(MODS), "-I", str(gen), "-DMOD_RAM_SIZE=%du" % m.RAM,
-                        "-DMOD_BOOT_RAM_SIZE=%du" % boot_len(m), "-c", str(m.DIR / src), "-o", str(o)], check=True)
+                        "-DMOD_BOOT_RAM_SIZE=%du" % boot_len(m), "-DHW_APRS=%d" % hw_aprs, "-c", str(m.DIR / src), "-o", str(o)], check=True)
         objs.append(o)
     if len(objs) != 1:
         raise SystemExit("%s: one source file per mod for now (elflink links a single object)" % m.NAME)
@@ -142,6 +152,14 @@ def compile_mod(m, tmp):
 
 def main():
     args = sys.argv[1:]
+    model, hw = "uv", None
+    while args[:1] and args[0] in ("--model", "--hw-aprs", "--no-hw-aprs"):
+        if args[0] == "--model" and len(args) >= 2:
+            model, args = args[1], args[2:]
+        else:
+            hw, args = args[0] == "--hw-aprs", args[1:]
+    hw_default = model == "uvii"            # every D878UVII has the APRS board
+    hw_aprs = hw_default if hw is None else hw
     if args == ["--list"]:
         for d in sorted(MODS.iterdir()):
             if (d / "mod.py").exists():
@@ -154,13 +172,36 @@ def main():
     if len(args) > MAX_MODS:
         sys.exit("at most %d mods" % MAX_MODS)
 
-    stock = STOCK.read_bytes()
-    assert sha(stock) == STOCK_SHA, "stock image mismatch"
-    base = BASELINE.read_bytes()
-    assert sha(base) == BASELINE_SHA, "baseline mismatch (rebuild mkpatch_bandunlock.py uv + mkpatch_debug.py)"
-    assert len(base) == IMG_END - BASE
-    fw = firmware_symbols()
+    M = MODEL.get(model)
+    stock = M.image
+    stem = hcfg.MODELS[model]["stem"]
+    bp = baseline_path(model)
+    if not bp.exists():
+        sys.exit("missing baseline %s: run patches/mkpatch_bandunlock.py %s, then patches/mkpatch_debug.py %s"
+                 % (bp, model, model))
+    base = bp.read_bytes()
+    if model in BASELINE_SHA:
+        assert sha(base) == BASELINE_SHA[model], "baseline mismatch (rebuild mkpatch_bandunlock.py + mkpatch_debug.py)"
+    IMG_END = BASE + len(stock)
+    RAM0 = M.sp
+    assert len(base) == len(stock) and IMG_END <= AREA
+    fw = firmware_symbols(model)
     mods = [load_mod(a) for a in args]
+    for m in mods:                                   # hook sites: UV in mod.py, this model's from here on
+        if hw_aprs and getattr(m, "HW_APRS_REFUSE", None):
+            sys.exit("%s: %s" % (m.NAME, m.HW_APRS_REFUSE))
+        hooks = []
+        for h in m.HOOKS:
+            if hw_aprs and h.get("sw_aprs"):
+                continue
+            h = dict(h)
+            try:
+                h["site"], orig = M.port(h["site"], bytes.fromhex(h["orig"]))
+            except MODEL.Untranslatable as e:
+                sys.exit("%s: hook %#x: %s" % (m.NAME, h["site"], e))
+            h["orig"] = orig.hex()
+            hooks.append(h)
+        m.HOOKS = hooks
 
     owner = {}                                       # hook conflicts first: clearest error for either/or mods
     for m in mods:
@@ -172,7 +213,8 @@ def main():
 
     img = bytearray(base) + b"\xFF" * (AREA_END - IMG_END)
     o = lambda a: a - BASE
-    code, ram, boot = CODE0, RAM0, BOOT0
+    boot0, boot_end = M.tr(BOOT0), M.tr(BOOT_END)
+    code, ram, boot = CODE0, RAM0, boot0
     layout, claimed = [], {}
     chain = {}                                       # site -> the handler the site currently branches to
     ks = Ks(KS_ARCH_ARM, KS_MODE_THUMB)
@@ -184,8 +226,8 @@ def main():
                 sys.exit("%s: RAM %d doesn't fit (pool ends %#x, slice would end %#x)" % (m.NAME, m.RAM, RAM_END, m_ram_end))
             boot = (boot + 7) & ~7
             m_boot, m_boot_end = boot, boot + boot_len(m)
-            if m_boot_end > BOOT_END:
-                sys.exit("%s: boot RAM %d doesn't fit (pool ends %#x, slice would end %#x)" % (m.NAME, boot_len(m), BOOT_END, m_boot_end))
+            if m_boot_end > boot_end:
+                sys.exit("%s: boot RAM %d doesn't fit (pool ends %#x, slice would end %#x)" % (m.NAME, boot_len(m), boot_end, m_boot_end))
             ext = dict(fw)
             ext.update(MOD_RAM=(m_ram, False), MOD_RAM_END=(m_ram_end, False),
                        MOD_BOOT_RAM=(m_boot, False), MOD_BOOT_RAM_END=(m_boot_end, False))
@@ -196,7 +238,7 @@ def main():
                     ext[h["next"]] = (prev or fallback, True)
                     links.append((prev, fallback))
             try:
-                blob, syms = elflink.link(compile_mod(m, tmp), code, ext)
+                blob, syms = elflink.link(compile_mod(m, tmp, hw_aprs), code, ext)
             except elflink.LinkError as e:
                 sys.exit("%s: link: %s" % (m.NAME, e))
             if code + len(blob) > AREA_END:
@@ -238,21 +280,23 @@ def main():
         for prev, fallback in L["links"]:            # bypass the mods further down our chains
             if prev:
                 e.redirect(prev, fallback)
+        L["model"], L["hw_aprs"] = model, hw_aprs
         r = L["mod"].test(e, L, fwaddr)
         print("%-12s emulation OK: %s" % (L["name"], r))
 
-    out = hcfg.OUT / ("D878UV_V4.00_base+" + "+".join(args))
+    tag = "" if hw_aprs == hw_default else ("_hwaprs" if hw_aprs else "_swaprs")
+    out = hcfg.OUT / ("%s%s_base+" % (stem.rsplit("_", 1)[0], tag) + "+".join(args))
     out.mkdir(parents=True, exist_ok=True)
     binname = out.name + ".bin"
     (out / binname).write_bytes(img)
-    (out / (STEM + ".CDD")).write_bytes(img)
-    cdi = bytearray(STOCK.with_suffix(".CDI").read_bytes())
-    spi = bytearray(STOCK.with_suffix(".spi").read_bytes())
+    (out / (stem + ".CDD")).write_bytes(img)
+    cdi = bytearray(hcfg.fw_path(model, "CDI").read_bytes())
+    spi = bytearray(hcfg.fw_path(model, "spi").read_bytes())
     assert struct.unpack_from("<II", cdi, 256) == (BASE, len(stock)) and struct.unpack_from("<I", spi, 6)[0] == len(stock)
     struct.pack_into("<I", cdi, 260, len(img))
     struct.pack_into("<I", spi, 6, len(img))
-    (out / (STEM + ".CDI")).write_bytes(cdi)
-    (out / (STEM + ".spi")).write_bytes(spi)
+    (out / (stem + ".CDI")).write_bytes(cdi)
+    (out / (stem + ".spi")).write_bytes(spi)
     with open(out / "mods.map", "w") as f:
         for L in layout:
             f.write("# %s v%d code %#x+%d ram %#x+%d boot %#x+%d\n" % (L["name"], L["version"], L["code"], L["code_len"],

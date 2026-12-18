@@ -1,5 +1,7 @@
 """aprs_rx: analog APRS receive on the MCU (AFSK1200 demod -> stock APRS stack, menus unhidden).
-Either/or with capture (both take the TIM6 mode dispatch)."""
+Either/or with capture (both take the TIM6 mode dispatch). Not for radios with the APRS board
+(modbuild --hw-aprs, every D878UVII): they decode APRS themselves. Hooks marked sw_aprs are the
+demodulator's; tnc, which includes these hooks, drops them there and keeps only the p14 hand-over."""
 import struct
 import sys
 from pathlib import Path
@@ -8,18 +10,19 @@ NAME = "aprs_rx"
 VERSION = 1
 RAM = 1280
 SOURCES = ["aprs_rx.c"]
+HW_APRS_REFUSE = "the radio has the APRS board: stock decodes APRS already (tnc works with it)"
 HOOKS = [
-    dict(site=0x08004A4C, orig="032801d106f092f8", asm="nop\nnop\nbl {aprs_tim6}", next="aprs_next_tim6", stock="tim6_audio_zero_cross_period",
+    dict(site=0x08004A4C, sw_aprs=True, orig="032801d106f092f8", asm="nop\nnop\nbl {aprs_tim6}", next="aprs_next_tim6", stock="tim6_audio_zero_cross_period",
          why="TIM6_IRQHandler: every mode except 1/2 reaches aprs_tim6(mode); 3 = stock zero-cross, 5 = demod"),
-    dict(site=0x08060758, orig="adf798fb", asm="bl {aprs_sigdec}",
+    dict(site=0x08060758, sw_aprs=True, orig="adf798fb", asm="bl {aprs_sigdec}",
          why="rf_cmd_apply_lo -> sigdec_select_for_channel (1/2): start mode 5 on APRS channels"),
-    dict(site=0x08060988, orig="adf780fa", asm="bl {aprs_sigdec}",
+    dict(site=0x08060988, sw_aprs=True, orig="adf780fa", asm="bl {aprs_sigdec}",
          why="rf_cmd_apply_lo -> sigdec_select_for_channel (2/2)"),
     dict(site=0x08029D64, orig="4ef05cfc", asm="bl {aprs_p14}", next="aprs_next_p14", stock="aprs_rx_frame_process",
          why="task_p14_housekeeping_loop -> aprs_rx_frame_process: hand over pending frames first"),
-    dict(site=0x08078672, orig="fef793f9", asm="bl {aprs_fcs}", next="aprs_next_fcs", stock="ax25_fcs_check",
+    dict(site=0x08078672, sw_aprs=True, orig="fef793f9", asm="bl {aprs_fcs}", next="aprs_next_fcs", stock="ax25_fcs_check",
          why="aprs_rx_frame_process -> ax25_fcs_check: our frames are CRC-checked already (0x7E-safe)"),
-    dict(site=0x0807455C, orig="0020", asm="movs r0, #1",
+    dict(site=0x0807455C, sw_aprs=True, orig="0020", asm="movs r0, #1",
          why="bt_board_probe: aprs_board_present starts as 1 (unhides Ana APRS Info / APRS Receive)"),
 ]
 # state layout (aprs_rx.c struct state): frames counter for host statistics
@@ -30,6 +33,7 @@ import afsk1200 as A  # noqa: E402
 
 
 def test(e, m, fw):
+    tim6_site = next(h["site"] for h in m["mod"].HOOKS if "_tim6}" in h["asm"])   # this model's TIM6 hook site
     s = m["syms"]
     import math
     for name, f, fn in (("MC", 1200, math.cos), ("MS", 1200, math.sin), ("SC", 2200, math.cos), ("SS", 2200, math.sin)):
@@ -81,7 +85,7 @@ def test(e, m, fw):
     assert rate == [(12499, 0)] and cmd == [(0x40001000, 1)], (rate, cmd)
 
     # TIM6 dispatch: mode 3 still reaches the stock handler
-    e.run_from(0x08004A4C, regs=dict(r0=3), stack=(0x4444, 0x08000101))
+    e.run_from(tim6_site, regs=dict(r0=3), stack=(0x4444, 0x08000101))
     assert zc == [1]
 
     # demod: three frames (one with 0x7E in the info, one with de-emphasis tilt), 8-bit quantised
@@ -95,7 +99,7 @@ def test(e, m, fw):
     for i, v in enumerate(audio):
         q = min(255, max(0, int(128 + 120 * v)))
         e.w16(adc, q << 4)
-        e.run_from(0x08004A4C, regs=dict(r0=5), stack=(0x4444, 0x08000101))
+        e.run_from(tim6_site, regs=dict(r0=5), stack=(0x4444, 0x08000101))
         if i % 96 == 95:                          # p14 runs every 10 ms
             e.call(s["aprs_p14"])
     want = [b"+APRS:~" + f + b"~\0" for f in (f1, f2, f3)]
@@ -112,7 +116,7 @@ def test(e, m, fw):
     e.w8(fw["ana_rx_audio_open"], 0)
     for i, v in enumerate([0.0] * 500 + A.modulate(f1, 9600, amp=0.45) + [0.0] * 2500):
         e.w16(adc, min(255, max(0, int(128 + 120 * v))) << 4)
-        e.run_from(0x08004A4C, regs=dict(r0=5), stack=(0x4444, 0x08000101))
+        e.run_from(tim6_site, regs=dict(r0=5), stack=(0x4444, 0x08000101))
         if i % 96 == 95:
             e.call(s["aprs_p14"])
     e.w8(fw["ana_rx_audio_open"], 1)

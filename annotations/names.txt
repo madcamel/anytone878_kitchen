@@ -271,6 +271,7 @@
 08015b72 bitmap_bit_test
 08015b92 bitmap_bit_set
 08015f96 zone_pos_skip_empty
+08016004 scan_idx_deleted
 08016024 scan_idx_next_valid
 080160d8 chan_change_ui_post
 08016112 chan_apply
@@ -522,6 +523,7 @@
 08061fd0 rf_frontends_set
 08062000 rf_uhf_frontend_set
 080621bc aprs_copy_timestamp
+080627ce scan_stop_tail
 08062994 ui_activity_wake
 08062a18 powersave_sleep
 08062d42 powersave_step

@@ -39,7 +39,6 @@ APP, FL_HI = 0x08004000, 0x080F5000
 BLOCK = 0x1000
 IMG_MAX = 0x080F5800 - APP
 FIXED_BASE = 0x20003000    # selfflash mod: flasher copied here (app RAM, dead once the loader stopped the app)
-P3_SITE = 0x080813D4        # debug v2: task_p3's bl -> dbg_link_step (patches/mkpatch_debug.py)
 CFLAGS = ["--target=thumbv7em-none-eabi", "-mcpu=cortex-m4", "-mthumb", "-mfloat-abi=soft", "-Oz",
           "-ffreestanding", "-fno-builtin", "-fomit-frame-pointer", "-nostdlib", "-fno-common", "-fno-pic",
           "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-fno-exceptions",

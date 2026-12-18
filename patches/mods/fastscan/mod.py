@@ -41,10 +41,10 @@ O_DISP_ON, O_DISP_F, O_DISP_NAME = 254, 256, 260
 MAGIC = 0x38537346
 STATS = ("steps", "probes", "skipped", "hot", "unsure", "budget_out", "probe_cyc")
 
-SCAN_MODE, SCAN_IDX, SCAN_DIR, SCAN_LIST, SCAN_DWELL = 0x20000C9D, 0x200003A4, 0x20000C9F, 0x20008A74, 0x20000C94
-STEP_GATES = (0x20000C9C, 0x20000CB3, 0x20000CCB, 0x20008A55, 0x20000036, 0x20000192)   # u8, zero = plain step
-STEP_GATES16 = (0x20000194,)
-STEP_GATES32 = (0x20000D0C,)
+STEP_GATES = ("scan_prio_hold", "scan_step_hold", "scan_sel_in_list", "scan_prio_sel", "ana_scan_activity",
+              "scan_step_gate")                  # u8, zero = plain step
+STEP_GATES16 = ("scan_step_timer16",)
+STEP_GATES32 = ("scan_step_timer32",)
 
 
 def bcd(f):
@@ -53,6 +53,9 @@ def bcd(f):
 
 
 def test(e, m, fw):
+    global SCAN_MODE, SCAN_IDX, SCAN_DIR, SCAN_LIST, SCAN_DWELL
+    SCAN_MODE, SCAN_IDX, SCAN_DIR, SCAN_LIST, SCAN_DWELL = (fw[n] for n in (
+        "scan_mode", "scan_idx", "scan_dir", "scan_list", "scan_dwell_10ms"))
     S = m["ram"]
     e.write(S, bytes(m["ram_len"]))
     e.write(m["boot_ram"], bytes(m["boot_len"]))  # boot RAM: zeroed by the stock startup
@@ -61,7 +64,7 @@ def test(e, m, fw):
     e.w32(fw["cur_chan_rec"], REC)
     for name, n in (("rf_tune_cal_vhf", 39), ("rf_tune_cal_220", 6), ("rf_tune_cal_uhf", 13)):
         e.write(fw[name], struct.pack("<%dH" % n, *range(500, 500 + 10 * n, 10)))
-    e.write(0x20008C40, bytes(64)); e.write(0x20008C60, bytes(64))   # no channel deleted from the scan
+    e.write(fw["scan_del_bits_a"], bytes(32)); e.write(fw["scan_del_bits_b"], bytes(32))   # no channel deleted
 
     # scan list: 10 channels; NAND records at channel numbers 100.., two of them carry a signal
     # channel 110 is the selected channel: not in the list, stock visits it as slot 0x32 (zone list)
@@ -144,9 +147,9 @@ def test(e, m, fw):
     def step():
         """one pass through the real stock scan_mem_step on its 'nothing heard' path"""
         e.w8(SCAN_MODE, 2); e.w8(SCAN_DIR, 1); e.w8(fw["ana_sq_open"], 0); e.w8(fw["rf_tx_active"], 0)
-        for a in STEP_GATES: e.w8(a, 0)
-        for a in STEP_GATES16: e.write(a, bytes(2))
-        for a in STEP_GATES32: e.w32(a, 0)
+        for a in STEP_GATES: e.w8(fw[a], 0)
+        for a in STEP_GATES16: e.write(fw[a], bytes(2))
+        for a in STEP_GATES32: e.w32(fw[a], 0)
         e.write(SCAN_DWELL, bytes(2))
         log["apply"].clear(); log["rec"].clear()
         e.call(fw["scan_mem_step"])
@@ -265,9 +268,9 @@ def test(e, m, fw):
             e.w8(SCAN_MODE, 0); e.w8(SCAN_IDX, 36)
     e.stub(fw["OSTimeDly"], stop_mid_probe)
     e.w8(SCAN_MODE, 2); e.w8(SCAN_DIR, 1); e.w8(fw["ana_sq_open"], 0)
-    for a in STEP_GATES: e.w8(a, 0)
-    for a in STEP_GATES16: e.write(a, bytes(2))
-    for a in STEP_GATES32: e.w32(a, 0)
+    for a in STEP_GATES: e.w8(fw[a], 0)
+    for a in STEP_GATES16: e.write(fw[a], bytes(2))
+    for a in STEP_GATES32: e.w32(fw[a], 0)
     e.write(SCAN_DWELL, bytes(2)); e.w8(SCAN_IDX, 3)
     log["rec"].clear(); log["apply"].clear()
     races = e.r32(S + O_RACES)
@@ -291,7 +294,7 @@ def test(e, m, fw):
     e.stub(fw["dmr_rx_quiesce"], lambda e: None)
     e.stub(fw["chan_rec_load"], lambda e: None)                 # (zone-channel side: stock reloads it)
     rs = fw["radio_settings"]
-    e.w8(rs + 8, 1); e.w8(rs + 0x21, 0); e.w8(0x20000CE4, 0); e.w8(0x20000CE5, 0)
+    e.w8(rs + 8, 1); e.w8(rs + 0x21, 0); e.write(fw["vfo_zone_reload"], bytes(2))
     e.w16(S + O_BUDGET, 5000)                                   # (emulated sleeps jump the clock 15 ms)
     hot_f.clear(); hot_f.add(14164000)
 
@@ -316,10 +319,10 @@ def test(e, m, fw):
     e.w16(S + O_BUDGET, 30)                                     # budget: quiet frequency, 1-tick dwell
     f, sk, dw, ap = vstep(14100000, (14100000, 14150000))
     assert 14100500 <= f <= 14150000 and dw == 1 and ap == 1, (f, dw)
-    e.w8(0x20000CE4, 1)                                         # side shows a zone channel: stock only
+    e.w8(fw["vfo_zone_reload"], 1)                                         # side shows a zone channel: stock only
     f, sk, dw, ap = vstep(14150000)
     assert f == 14150500 and sk == 0, (f, sk)
-    e.w8(0x20000CE4, 0)
+    e.w8(fw["vfo_zone_reload"], 0)
     e.w8(S + O_ENABLED, 0)                                      # disabled: stock's single step
     f, sk, dw, ap = vstep(14150000)
     assert f == 14150500 and sk == 0 and dw == 4, (f, sk, dw)

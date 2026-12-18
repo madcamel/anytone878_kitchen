@@ -25,7 +25,7 @@ def test(e, m, fw):
     for a in ("zone_name_read", "zone_chans_load", "chan_apply", "chan_change_ui_post", "sides_reload_freqs",
               "app_event_post"):
         e.stub(fw[a], lambda e: None)
-    e.stub(0x080627CE, lambda e: None)                           # scan_stop's common tail
+    e.stub(fw["scan_stop_tail"], lambda e: None)
 
     zone = [0xFFFF] * 250
     for p, ch in ((2, 300), (SAVED, 310), (7, 320), (9, 330)):

@@ -107,6 +107,9 @@ extern volatile uint8_t backlight_lit;             /* 1 while the LCD backlight 
  * region edges) -> freq_10hz_to_bcd(f, cur_chan_rec) -> reload, apply, delay, scan_dwell_reset */
 extern volatile uint8_t  vfo_scan_range_on;
 extern volatile uint32_t vfo_scan_lo, vfo_scan_hi;    /* 10 Hz units */
+extern volatile uint8_t  vfo_zone_reload[2];       /* per side: vfo_step reloads the zone channel afterwards */
+extern const volatile uint32_t rx_region_uhf[36], rx_region_vhf[36], rx_region_220[36];  /* 18 lo, 18 hi per region */
+extern const volatile uint32_t freq_step_table[10];   /* radio_settings[8] -> VFO step, 10 Hz units */
 uint32_t freq_step_wrap(uint32_t f, uint32_t hi, uint32_t lo, uint32_t step, uint32_t up);   /* +-step, wraps */
 extern volatile uint8_t  region_info[8];           /* +3 = region index (band tables) */
 void chan_rec_read_nand(uint32_t chan, uint8_t *dst);   /* raw 0x80-byte channel record (2 x 0x40 SPI reads) */

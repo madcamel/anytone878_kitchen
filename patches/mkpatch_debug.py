@@ -5,7 +5,10 @@ v2 ("fast", patches/dbg_fast.c, linked into the dead FLASH option-byte block 0x0
 interrupt wakes the PC-link task as soon as a packet arrives (instead of every 10 ms), and debug
 commands are also served while the radio transmits. See docs/debug_channel.md.
 
-    .venv/bin/python -I patches/mkpatch_debug.py   (after patches/mkpatch_bandunlock.py uv)
+    .venv/bin/python -I patches/mkpatch_debug.py [uv|uvii]   (after patches/mkpatch_bandunlock.py uv|uvii)
+
+All addresses below are D878UV ones; for another model main() translates them (patches/model.py) and
+checks every patched span against that model's stock bytes.
 
 Hook: usb_pc_link_step's only `bl pc_cmd_dispatch` (0x08081186) becomes `bl dbg_hook`.
 dbg_hook looks at the request in 0x2000D5A8 (length u16 at 0x20001090). If byte1 is 'd' and byte0 is
@@ -38,16 +41,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import bandunlock_sigs as SIG  # noqa: E402
 import hcfg  # noqa: E402
+import model as MODEL  # noqa: E402
 
 ROOT = hcfg.ROOT
 BASE = hcfg.BASE
-STOCK = hcfg.fw_path("uv")
-STOCK_SHA = hcfg.MODELS["uv"]["sha256"]["CDD"]
-IN = hcfg.OUT / "D878UV_V4.00_bandunlock_r1/D878UV_V4.00_bandunlock_r1.bin"
-IN_SHA = "88bd6a332dfb14ecebc1d480ede44a91a4270a81cbd51121165ecfedfaa3a4d9"
-OUT = hcfg.OUT / "D878UV_V4.00_bandunlock_r1_dbg2"
-STEM = "D878UV_V4.00_20250725"
-BINNAME = "D878UV_V4.00_bandunlock_r1_dbg2.bin"
+IN_SHA = {"uv": "88bd6a332dfb14ecebc1d480ede44a91a4270a81cbd51121165ecfedfaa3a4d9",
+          "uvii": "5ef9415eb00660fd236e8da3bf3bd01b5719f43b33b8503a1a25ddd8e4cbb301"}
 
 # v2: fast wake + serve during TX (patches/dbg_fast.c)
 FAST_SRC = Path(__file__).resolve().parent / "dbg_fast.c"
@@ -69,7 +68,8 @@ REPLY = 0x0807CFB2              # FUN_0807CFB2(len): usb_cdc_tx(handle, len) of 
 BUF, LEN = 0x2000D5A8, 0x20001090
 HOLE = (0x080065C8, 0x0800671C)  # inside TIM_ICInit+TIM_PWMIConfig (unreferenced), between live literal pools at 0x080065C4 and 0x0800671C-0x0800672F
 
-SRC = f"""
+def src():
+    return f"""
     push {{r4, r5, r6, r7, lr}}
     movw r4, #{BUF & 0xffff}
     movt r4, #{BUF >> 16}
@@ -354,11 +354,40 @@ def test_fast(img, syms, fw, modemu):
     print("emulation: USB IRQ makes no OS calls (pends IRQ 25 only with a packet), IRQ 25 posts p3 flag, debug served during TX, passthrough OK")
 
 
+def port(M):
+    """Translate the UV constants above to model M (identity for the UV); every code span re-checked."""
+    global FAST_HOLE, FAST_DEAD, VEC_ORIG, VEC_WAKE_ORIG, P3_SITE, P3_ORIG, DEAD, FALSE_POS
+    global HOOK_SITE, HOOK_BYTES, DISPATCH, REPLY, BUF, LEN, HOLE
+
+    def span(lo, hi):                        # a dead-code hole: same code, at most shifted
+        a = M.tr(lo)
+        assert M.ident or M._same(lo, a, hi - lo), \
+            "%s: hole %#x-%#x isn't the same code there" % (M.name, lo, hi)
+        return a, a + hi - lo
+    FAST_HOLE, FAST_DEAD, DEAD, HOLE = (span(*r) for r in (FAST_HOLE, FAST_DEAD, DEAD, HOLE))
+    FALSE_POS = tuple(M.tr(a) for a in FALSE_POS)
+    VEC_ORIG = struct.pack("<I", M.tr(struct.unpack("<I", VEC_ORIG)[0]))
+    VEC_WAKE_ORIG = struct.pack("<I", M.tr(struct.unpack("<I", VEC_WAKE_ORIG)[0]))
+    P3_SITE, P3_ORIG = M.port(P3_SITE, P3_ORIG)
+    HOOK_SITE, HOOK_BYTES = M.port(HOOK_SITE, HOOK_BYTES)
+    DISPATCH, REPLY, BUF, LEN = (M.tr(a) for a in (DISPATCH, REPLY, BUF, LEN))
+
+
 def main():
-    stock = STOCK.read_bytes()
+    model = sys.argv[1] if len(sys.argv) > 1 else "uv"
+    M = MODEL.get(model)
+    port(M)
+    pre = hcfg.MODELS[model]["stem"].rsplit("_", 1)[0]
+    IN = hcfg.OUT / ("%s_bandunlock_r1" % pre) / ("%s_bandunlock_r1.bin" % pre)
+    OUT = hcfg.OUT / ("%s_bandunlock_r1_dbg2" % pre)
+    BINNAME = "%s_bandunlock_r1_dbg2.bin" % pre
+    STOCK = hcfg.fw_path(model)
+    stock = M.image
+    if not IN.exists():
+        sys.exit("missing %s: run patches/mkpatch_bandunlock.py %s first" % (IN, model))
     img = bytearray(IN.read_bytes())
-    assert sha(stock) == STOCK_SHA, "stock image mismatch"
-    assert sha(img) == IN_SHA, "band-unlock r1 image mismatch (rebuild with mkpatch_bandunlock.py uv)"
+    if model in IN_SHA:
+        assert sha(img) == IN_SHA[model], "band-unlock r1 image mismatch (rebuild with mkpatch_bandunlock.py)"
     lo, hi = HOLE
     o = lambda a: a - BASE
     assert img[o(lo):o(hi)] == stock[o(lo):o(hi)], "hole already modified"
@@ -371,7 +400,7 @@ def main():
     assert not bad, "references into hole: %s" % [tuple(hex(y) if isinstance(y, int) else y for y in x) for x in bad[:10]]
     assert img[o(HOOK_SITE):o(HOOK_SITE) + 4] == HOOK_BYTES, "hook site mismatch"
 
-    code = asm(SRC, lo)
+    code = asm(src(), lo)
     assert len(code) <= hi - lo, "handler too big: %d > %d" % (len(code), hi - lo)
     img[o(lo):o(lo) + len(code)] = code
     img[o(HOOK_SITE):o(HOOK_SITE) + 4] = asm("bl %#x" % lo, HOOK_SITE)
@@ -393,7 +422,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="dbgfast_", dir=hcfg.OUT) as tmp:
         obj = Path(tmp) / "dbg_fast.o"
         subprocess.run(["clang", *modbuild.CFLAGS, "-c", str(FAST_SRC), "-o", str(obj)], check=True)
-        ext = modbuild.firmware_symbols()
+        ext = modbuild.firmware_symbols(model)
         ext["DBG_HOOK"] = (lo, True)
         blob, syms = elflink.link(obj.read_bytes(), flo, ext)
     assert flo + len(blob) <= fhi, "dbg_fast too big: %d" % len(blob)
@@ -409,9 +438,10 @@ def main():
 
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / BINNAME).write_bytes(img)
-    (OUT / (STEM + ".CDD")).write_bytes(img)
+    stem = hcfg.MODELS[model]["stem"]
+    (OUT / (stem + ".CDD")).write_bytes(img)
     for ext in (".CDI", ".spi"):
-        shutil.copy(STOCK.with_suffix(ext), OUT / (STEM + ext))
+        shutil.copy(STOCK.with_suffix(ext), OUT / (stem + ext))
     print("wrote %s  sha256 %s  (%d bytes differ from stock)" % (OUT / BINNAME, sha(img), diff))
 
 

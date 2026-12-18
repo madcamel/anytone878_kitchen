@@ -41,8 +41,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 import afsk1200 as A  # noqa: E402
 
 FEND, FESC, TFEND, TFESC = 0xC0, 0xDB, 0xDC, 0xDD
-BIT = 0x20000E70                     # afsk_next_bit's output bit
-HANDLE = 0x2000D9A8
 
 
 def kiss(cmd, body):
@@ -100,8 +98,13 @@ def hdlc(bits):
 
 
 def test(e, m, fw):
-    r = APRS.test(e, m, fw)                      # TNC off: exactly aprs_rx (also initialises the demod slice)
+    hw = m.get("hw_aprs")                        # APRS board: no demod, board frames from aprs_rx_frame
     s = m["syms"]
+    if hw:
+        r = "APRS board: no demod hooks"
+    else:
+        tim6_site = next(h["site"] for h in m["mod"].HOOKS if "_tim6}" in h["asm"])   # this model's TIM6 hook site
+        r = APRS.test(e, m, fw)                  # TNC off: exactly aprs_rx (also initialises the demod slice)
     posts, events, gotos, arms, sent = [], [], [], [], []
     e.stub(fw["rf_cmd_post"], lambda e: posts.append(e.arg(0)))
     e.stub(fw["app_event_post"], lambda e: events.append(e.arg(0)))
@@ -159,6 +162,46 @@ def test(e, m, fw):
     assert e.r8(RS + 0x2D) == 0 and e.r8(REC + 8) == 0x5C, "dual watch off, channel analog"
     assert e.r8(RS + 0x54) == 0x8F and e.r8(RS + 0x55) == 1 and saves == ["settings"], "originals saved"
 
+    if hw:
+        rx_hw(e, m, fw, s, sent)
+    else:
+        rx_demod(e, m, fw, s, sent, tim6_site)
+    tx_and_rest(e, m, fw, s, posts, events, saves, arms, sent, REC, RS, ITEMS, c, tn, lbl)
+    return r + "; TNC: menu row on the real vis->ID map (ana/dig, BT), " + \
+        ("board frames->KISS (escapes, 242 B, bad CRC dropped, off = nothing)" if hw else
+         "RX->KISS (escapes, 300 B frame)") + ", KISS->CSMA->stock prepare+bit pump->HDLC == frame+FCS " \
+        "(2 packets, TXDELAY), freq/preamble restored, offset refused, icon, EXIT; mode: dual watch/digital " \
+        "off and back, persisted, restored at boot, status row"
+
+
+def rx_hw(e, m, fw, s, sent):
+    """APRS board: frames as aprs_rx_frame_byte leaves them ("+APRS:~" body FCS "~", len = copied - 4)."""
+    seen = []
+    e.stub(fw["aprs_rx_frame_process"], lambda e: seen.append(e.r8(fw["aprs_rx_frame_ready"])) or e.w8(fw["aprs_rx_frame_ready"], 0))
+    e.w8(fw["usb_dev_state"], 3)
+    e.w8(fw["usb_tx_done"], 1)
+
+    def board(f, ready=1, corrupt=False):
+        b = bytearray(b"+APRS:~" + f + b"~")
+        if corrupt:
+            b[20] ^= 1
+        e.write(fw["aprs_rx_frame"], bytes(b) + b"\0")
+        e.w8(fw["aprs_rx_frame_len"], len(b) - 4)
+        e.w8(fw["aprs_rx_frame_ready"], ready)
+        e.call(s["aprs_p14"])
+        for _ in range(20):
+            e.call(s["tnc_p3"])
+    f1 = A.ax25_ui("N0CALL-1", "APRS", [], b"esc \xc0 fend \xdb fesc")
+    f2 = A.ax25_ui("N0CALL-2", "APRS", ["WIDE1-1"], bytes(range(0x7F, 0x100)) + b"x" * 88)   # no 0x7E
+    assert len(f2) == 242, len(f2)
+    board(f1); board(f2); board(f1, corrupt=True); board(f1, ready=0)
+    assert seen == [1, 1, 1, 0], "the stock parser still gets every frame"
+    assert all(len(p) <= 63 for p in sent), "IN packets must stay below 64 (no ZLP)"
+    got = unkiss(b"".join(sent))
+    assert got == [b"\0" + f1[:-2], b"\0" + f2[:-2]], [g[:20] for g in got]
+
+
+def rx_demod(e, m, fw, s, sent, tim6_site):
     # --- RX: demod on a non-APRS analog channel; frames to the host as KISS (incl. one too long for stock)
     e.w8(fw["tim6_audio_mode"], 0)
     e.call(s["aprs_sigdec"])
@@ -172,7 +215,7 @@ def test(e, m, fw):
         audio += A.modulate(f, 9600, amp=0.45, noise=0.03) + [0.0] * 1500
     for i, v in enumerate(audio):
         e.w16(fw["adc_pc0_rx_audio"], min(255, max(0, int(128 + 120 * v))) << 4)
-        e.run_from(0x08004A4C, regs=dict(r0=5), stack=(0x4444, 0x08000101))
+        e.run_from(tim6_site, regs=dict(r0=5), stack=(0x4444, 0x08000101))
         if i % 96 == 95:
             e.call(s["aprs_p14"])
             e.call(s["tnc_p3"])
@@ -182,6 +225,8 @@ def test(e, m, fw):
     got = unkiss(b"".join(sent))
     assert got == [b"\0" + f1[:-2], b"\0" + f2[:-2]], [g[:20] for g in got]
 
+
+def tx_and_rest(e, m, fw, s, posts, events, saves, arms, sent, REC, RS, ITEMS, c, tn, lbl):
     # --- TX: KISS in over two packets + params, CSMA, the stock prepare + bit pump put it on air
     e.w8(fw["ana_sq_open"], 0)
     e.w8(fw["rf_tx_active"], 0)
@@ -201,7 +246,7 @@ def test(e, m, fw):
         e.write(fw["pc_buf"], p)
         e.w32(fw["usb_rx_pending_len"], len(p))
         arms.clear()
-        e.call(s["tnc_rx_arm"], HANDLE)
+        e.call(s["tnc_rx_arm"], fw["usb_cdc_handle"])
         assert e.r32(fw["usb_rx_pending_len"]) == 0, "stock must not dispatch the packet"
         return bool(arms)
     i, armed, aired = 0, True, []
@@ -211,7 +256,7 @@ def test(e, m, fw):
             i += 1
         elif not armed:
             arms.clear()                            # usb_rx_done still 1: stock calls the arm hook each loop
-            e.call(s["tnc_rx_arm"], HANDLE)
+            e.call(s["tnc_rx_arm"], fw["usb_cdc_handle"])
             armed = bool(arms)
         e.w8(fw["ana_sq_open"], 1)                  # busy channel: never keys
         e.call(s["tnc_p3"])
@@ -231,7 +276,7 @@ def test(e, m, fw):
                 if e.r8(fw["afsk_tx_done"]):
                     break
                 e.call(fw["afsk_next_bit"])        # DMA1_Channel7_IRQHandler's pair: bit, then NRZI/stuff-count reset
-                bits.append(e.r8(BIT))
+                bits.append(e.r8(fw["afsk_out_bit"]))
                 e.call(fw["afsk_bit_advance"])
             aired += hdlc(bits)
             e.w8(fw["sig_seq_state"], 0)
@@ -275,7 +320,7 @@ def test(e, m, fw):
             want = b"".join(struct.pack(">H", ICON_PAL.get(ICON[y][x], bg)) for x in range(16) for y in range(16))
             assert got == want, "icon pixels (shift %d, sel %#x)" % (shift, sel)
         assert icon(0x1A0000 + 0x200 * (10 + shift)) == b"", "APRS icon must stay stock"
-    e.w32(fw["list_items"], 0x080A23D0)
+    e.w32(fw["list_items"], ITEMS)                               # some other list: not our copy
     assert icon(0x1A0000 + 0x200 * 11) == b"", "other menus' lists: untouched"
     e.call(s["tnc_menu_count"], 12)
 
@@ -333,7 +378,5 @@ def test(e, m, fw):
     e.write(fw["pc_buf"], b"\xd0d\x04\0")
     e.w32(fw["usb_rx_pending_len"], 8)
     arms.clear()
-    e.call(s["tnc_rx_arm"], HANDLE)
-    assert arms == [HANDLE] and e.r32(fw["usb_rx_pending_len"]) == 8, "TNC off: stock link untouched"
-    return r + "; TNC: menu row on the real vis->ID map (ana/dig, BT), RX->KISS (escapes, 300 B frame), " \
-        "KISS->CSMA->stock prepare+bit pump->HDLC == frame+FCS (2 packets, TXDELAY), freq/preamble restored, offset refused, icon, EXIT; mode: dual watch/digital off and back, persisted, restored at boot, status row"
+    e.call(s["tnc_rx_arm"], fw["usb_cdc_handle"])
+    assert arms == [fw["usb_cdc_handle"]] and e.r32(fw["usb_rx_pending_len"]) == 8, "TNC off: stock link untouched"

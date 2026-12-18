@@ -254,3 +254,18 @@
 200003A5 zone_pos_a             u8     # side A zone position (zone_chans_a index); chan_rec_save_current saves to zone_chans_a[it]; scan_rec_load sets it to scan_sel_pos for the 0x32 slot
 200003A6 zone_pos_b             u8     # side B zone position
 20008A62 scan_revert            u8     # active scan list Revert Channel (header +0xE): 0 Selected, 1 Sel+TalkBack, 2/3 Prio1/2, 4 Last Called, 5 Last Used, 6/7 Prio+TalkBack; read by ptt_press/scan_ptt_revert
+20000C9C scan_prio_hold         u8     # scan_mem_step: set while the priority/dwell path holds the step; plain step only when 0
+20000CB3 scan_step_hold         u8     # scan_mem_step: nonzero = priority-revert handling instead of a step (sets the 0x20000C96 timer)
+20000036 ana_scan_activity      u8     # scan_mem_step (analog channel): activity seen -> dwell 0xDC (2.2 s); 0 = plain step
+20000192 scan_step_gate         u8     # scan_mem_step: plain step only when 0 (unknown purpose)
+20000194 scan_step_timer16      u16    # scan_mem_step: plain step only when 0 (countdown, unknown source)
+20000D0C scan_step_timer32      u32    # scan_mem_step: plain step only when 0 (countdown, unknown source)
+20008C40 scan_del_bits_a        u8[32] # side A: bit per scan_list index "deleted from this scan" (scan_idx_deleted); zero = none
+20008C60 scan_del_bits_b        u8[32] # same, side B
+20000CE4 vfo_zone_reload        u8[2]  # per side A/B: vfo_step reloads that side's zone channel after writing the frequency
+080A0C04 rx_region_uhf          u32[36] # RX band limits per region (18 lo, then 18 hi at +0x48), 10 Hz units; band-unlock patches region 1
+080A0D24 rx_region_vhf          u32[36] # same, VHF
+080A0E44 rx_region_220          u32[36] # same, 220 band
+080A0BDC freq_step_table        u32[10] # radio_settings[8] -> VFO step (10 Hz units)
+080A23D0 menu_list_book         u32[4] # item-name pointer list of a stock menu (first entry "Book"); not the main menu
+20000E70 afsk_out_bit           u8     # afsk_next_bit's output: the next bit to modulate

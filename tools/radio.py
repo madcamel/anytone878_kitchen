@@ -15,6 +15,8 @@ Debug-patch commands (firmware built by patches/mkpatch_debug.py; work in normal
   radio.py key CODE [CODE..]        inject key codes (0x0D Menu, 0x0E Exit, 0x0F/0x10 Up/Down, 1-10 digits)
   radio.py screen                   print screen ID / menu node / path
   radio.py mods                     list the mods installed in the mod area (patches/modbuild.py images)
+ADDR/FN may be a name from annotations/. Addresses are D878UV ones (as in annotations/): on a D878UVII the
+debug commands translate them to the running model (patches/model.py); --raw sends them unchanged.
 """
 import sys, os, time, struct, argparse, fcntl, termios
 import serial
@@ -43,6 +45,26 @@ class Radio:
         self.s = serial.Serial(port, 115200, timeout=timeout)
         self.s.reset_input_buffer()
         self.in_session = False
+        self._fw = None
+
+    # ---- radio model: the debug commands take D878UV addresses and translate them (patches/model.py)
+    @property
+    def fw_model(self):
+        """'uv' / 'uvii' from the running image's initial SP (one raw peek)."""
+        if self._fw is None:
+            sys.path.insert(0, str(hcfg.ROOT / "patches"))
+            import model as MODEL
+            sp = struct.unpack("<I", self.peek(hcfg.BASE, 4, raw=True))[0]
+            name = MODEL.detect(sp)
+            if name is None:
+                raise IOError("unknown firmware model (initial SP %#x)" % sp)
+            self._fw = (name, None if name == MODEL.REF else MODEL.get(name))
+        return self._fw[0]
+
+    def tr(self, a):
+        """D878UV address -> the running model's (identity on a D878UV)."""
+        self.fw_model
+        return a if self._fw[1] is None else self._fw[1].tr(a)
 
     def xfer(self, data, n=None, wait=0.5):
         self.s.reset_input_buffer()
@@ -103,7 +125,9 @@ class Radio:
         raise IOError("radio port %s did not come back within %d s" % (port, wait))
 
     # ---- debug patch (dbg_hook @0x080065C8) ----
-    def peek(self, addr, n):
+    def peek(self, addr, n, raw=False):
+        """Read n bytes. addr is a D878UV address unless raw (e.g. a pointer read from the radio)."""
+        addr = addr if raw else self.tr(addr)
         out = b""
         while n:
             k = min(n, 240)
@@ -115,7 +139,8 @@ class Radio:
             addr += k; n -= k
         return out
 
-    def poke(self, addr, data, any_addr=False):
+    def poke(self, addr, data, any_addr=False, raw=False):
+        addr = addr if raw else self.tr(addr)
         if not any_addr and not (0x20000000 <= addr and addr + len(data) <= 0x20018000):
             raise ValueError("poke outside SRAM refused (use --any)")
         for i in range(0, len(data), 48):  # stay inside one 64-byte USB packet
@@ -124,7 +149,8 @@ class Radio:
             if r != b"\xd1\x06":
                 raise IOError("poke %08x: bad reply %r" % (addr + i, r))
 
-    def call(self, fn, *args):
+    def call(self, fn, *args, raw=False):
+        fn = fn if raw else self.tr(fn)
         a = list(args) + [0] * (4 - len(args))
         r = self.xfer(bytes([0xD2, 0x64, 0, 0]) + struct.pack("<5I", fn, *a), 12, )
         if len(r) != 12 or r[:2] != b"\xd2\x06":
@@ -135,14 +161,14 @@ class Radio:
         """Mod table from the mod area header (patches/modbuild.py): {name: dict(version, code,
         code_len, ram, ram_len, boot_ram, boot_len)}; {} on an image without mods. Boot-RAM slices are
         stored by length only: addresses follow in table order from BOOT_RAM0, 8-byte aligned."""
-        h = self.peek(MOD_AREA, 16)
+        h = self.peek(MOD_AREA, 16, raw=True)
         if h[:8] != b"D878MODS":
             return {}
         fmt, n, _end = struct.unpack_from("<HHI", h, 8)
         if fmt != 1:
             raise IOError("mod table format %d unknown" % fmt)
         out, boot = {}, BOOT_RAM0
-        raw = self.peek(MOD_AREA + 16, 32 * n) if n else b""
+        raw = self.peek(MOD_AREA + 16, 32 * n, raw=True) if n else b""
         for k in range(n):
             e = raw[32 * k:32 * k + 32]
             name = e[:12].rstrip(b"\0").decode()
@@ -195,6 +221,20 @@ def hexdump(addr, b):
                                   "".join(chr(x) if 32 <= x < 127 else "." for x in c)))
 
 
+def sym(x):
+    """int literal, or a name from annotations/ (names.txt functions, globals.txt), as a D878UV address."""
+    try:
+        return int(x, 0)
+    except ValueError:
+        pass
+    for f in ("names.txt", "globals.txt"):
+        for line in (hcfg.ANNOT / f).read_text().splitlines():
+            p = line.split("#")[0].split()
+            if len(p) >= 2 and p[1] == x:
+                return int(p[0], 16) | (1 if f == "names.txt" else 0)
+    raise SystemExit("unknown name %r (not in annotations/)" % x)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd")
@@ -204,6 +244,7 @@ def main():
     ap.add_argument("--yes", action="store_true", help="confirm a write/flash/call")
     ap.add_argument("--skip-contacts", action="store_true", help="dump: skip the DMR ID database")
     ap.add_argument("--any", action="store_true", help="allow addresses outside the safe ranges")
+    ap.add_argument("--raw", action="store_true", help="peek/poke/call: don't translate the address for the model")
     a = ap.parse_args()
     r = Radio(a.port)
     try:
@@ -240,20 +281,20 @@ def main():
                         print("%08x  %.0f KB/s  eta %.0f s" % (x, done / 1024 / max(el, 1e-3),
                               (stop - x) / max(done / max(el, 1e-3), 1)), flush=True)
         elif a.cmd == "peek":
-            addr = int(a.args[0], 0); n = int(a.args[1], 0) if len(a.args) > 1 else 64
+            addr = sym(a.args[0]) & ~1; n = int(a.args[1], 0) if len(a.args) > 1 else 64
             if not (0x08000000 <= addr < 0x08100000 or 0x20000000 <= addr < 0x20018000
                     or 0x40000000 <= addr < 0x50000000 or 0xE0000000 <= addr < 0xE0100000) and not a.any:
                 ap.error("address outside flash/SRAM/peripherals (use --any)")
-            hexdump(addr, r.peek(addr, n))
+            hexdump(addr if a.raw else r.tr(addr), r.peek(addr, n, raw=a.raw))
         elif a.cmd == "poke":
             if not a.yes:
                 ap.error("poke writes live RAM; pass --yes")
-            r.poke(int(a.args[0], 0), bytes.fromhex(a.args[1]), a.any)
+            r.poke(sym(a.args[0]) & ~1, bytes.fromhex(a.args[1]), a.any, raw=a.raw)
             print("ok")
         elif a.cmd == "call":
             if not a.yes:
                 ap.error("call runs arbitrary firmware code; pass --yes")
-            r0, r1 = r.call(*[int(x, 0) for x in a.args])
+            r0, r1 = r.call(sym(a.args[0]), *[int(x, 0) for x in a.args[1:]], raw=a.raw)
             print("r0=%#010x r1=%#010x" % (r0, r1))
         elif a.cmd == "key":
             for k in a.args:

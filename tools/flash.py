@@ -18,6 +18,8 @@ Probe order (never sends UPDATE to a running app first): a debug peek (our app a
 flasher answers "SF?"), then UPDATE + 02 (only the bootloader answers 02 with its identity; the app
 ignores 02 outside a session). The bootloader and the app enumerate identically (28e9:018a, same strings).
 
+Refuses an image for another radio model than the one running (self-flash skips the bootloader's
+own model check; checked from the images' initial SP, patches/model.py detect).
 Refuses an image without the debug channel or the selfflash mod (after it, only bootloader flashing
 works) unless --no-selfflash-ok. --all rewrites every block when self-flashing; --boot forces bootloader
 mode (testing, or when self-flash is broken).
@@ -28,11 +30,16 @@ import sys
 import time
 from pathlib import Path
 
+import hcfg
 import selfflash as SF
 from radio import Radio
 
+sys.path.insert(0, str(hcfg.ROOT / "patches"))
+import model as MODEL  # noqa: E402
+
 SPI_LEN, CDI_LEN = 51, 278
-DBG_P3 = bytes.fromhex("86f7bffa")    # baseline debug v2: task_p3's bl -> dbg_link_step at SF.P3_SITE
+VEC_USB = 0x08004090                  # USB_LP_CAN1_RX0 vector; debug v2 points it into its code at:
+DBG_HOLE = (0x080078EC, 0x08007B28)   # patches/mkpatch_debug.py FAST_HOLE (same address on every model)
 
 
 def find_files(arg):
@@ -93,11 +100,18 @@ def close(r):
 
 
 def selfflash(r, img, how, args):
+    want = MODEL.detect(img)
     if how == "app":
+        if r.fw_model != want:
+            raise SystemExit("the radio runs a %s image, IMAGE is for the %s: refused (self-flash bypasses the "
+                             "bootloader's model check)" % (r.fw_model, want))
         t = SF.start_flasher(r)
     else:
         print("flasher already running (resuming)")
         t = SF.SerialT(r.s)
+        if SF.cmd(t, "C", SF.APP)[2] != SF.crc(img[:SF.BLOCK]):
+            raise SystemExit("can't confirm the radio model while the flasher runs (its first block isn't IMAGE's): "
+                             "flash in bootloader mode instead (--boot), which checks the model itself")
     SF.flash_image(t, img, args.all)
     bad = SF.verify(t, img)
     if bad:
@@ -157,7 +171,10 @@ def main():
                     help="allow an image without the debug channel / selfflash mod")
     args = ap.parse_args()
     img, boot = find_files(args.image)
-    live_ok = img[SF.P3_SITE - SF.APP:SF.P3_SITE - SF.APP + 4] == DBG_P3
+    if MODEL.detect(img) is None:
+        raise SystemExit("IMAGE is for an unknown radio model (initial SP %#x)" % struct.unpack_from("<I", img)[0])
+    vec = struct.unpack_from("<I", img, VEC_USB - SF.APP)[0] & ~1
+    live_ok = DBG_HOLE[0] <= vec < DBG_HOLE[1]
     if not (live_ok and SF.image_has_selfflash(img)) and not args.no_selfflash_ok:
         raise SystemExit("IMAGE lacks the debug channel or the selfflash mod (patches/modbuild.py ... selfflash): "
                          "after this flash only bootloader mode works. Pass --no-selfflash-ok if intended.")

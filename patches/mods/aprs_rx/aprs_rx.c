@@ -19,8 +19,16 @@
  * Model and test oracle: tools/afsk1200.py. Interrupt code is integer-only.
  * The tnc mod #includes this file and overrides two points: APRS_DEMOD_ON() (when the demod runs) and
  * APRS_ON_FRAME(buf, n) (every CRC-checked frame, body + FCS, before the stock hand-over), and may raise
- * MAXF (frames longer than STOCK_MAXF then reach only APRS_ON_FRAME). */
+ * MAXF (frames longer than STOCK_MAXF then reach only APRS_ON_FRAME).
+ *
+ * HW_APRS (modbuild.py --hw-aprs: radios with the APRS board, every D878UVII): no demodulator. The board
+ * already delivers frames to the stock stack, so only aprs_p14 is built (mod.py drops the other hooks):
+ * it gives each board frame that passes its CRC to APRS_ON_FRAME before the stock parser takes it. The
+ * stock path only fills aprs_rx_frame on "APRS Receive" channels and up to STOCK_MAXF bytes. */
 #include "fw.h"
+#ifndef HW_APRS
+#define HW_APRS 0
+#endif
 #ifndef APRS_DEMOD_ON
 #define APRS_DEMOD_ON() aprs_channel()
 #endif
@@ -28,14 +36,70 @@
 #define APRS_ON_FRAME(buf, n) ((void)0)
 #endif
 
+#define STOCK_MAXF 191u                     /* body + FCS: what the stock UART path can deliver (<200 B incl. "+APRS:~" and "~") */
+#define MINF    18u                         /* 2 addresses + ctl + pid + FCS */
+
+static uint16_t crc_byte(uint16_t c, uint8_t b)
+{
+    c ^= b;
+    for (int k = 0; k < 8; k++)
+        c = (c & 1) ? (uint16_t)((c >> 1) ^ 0x8408) : (uint16_t)(c >> 1);
+    return c;
+}
+
+void aprs_next_p14(void);                   /* chained hook: the next mod's handler, or the stock function */
+
+#if HW_APRS
+#undef MAXF
+#define MAXF 256u                           /* aprs_rx_frame_len is a u8: board frames up to 255 + 2 - 7 bytes */
+struct state {
+    uint32_t frames, dropped;               /* board frames passed on / failing their CRC */
+};
+#define S ((struct state *)MOD_RAM)
+#define MAGIC 0x31785248u                   /* "HRx1" in the last word of the slice: state initialised */
+#define MG (*(volatile uint32_t *)(MOD_RAM_END - 4))
+_Static_assert(sizeof(struct state) + 4 <= MOD_RAM_SIZE, "struct state doesn't fit the RAM slice");
+
+void aprs_p14(void)
+{
+    if (MG != MAGIC) {
+        S->frames = 0; S->dropped = 0;
+        MG = MAGIC;
+    }
+    /* aprs_rx_frame_byte: "+APRS:~" body FCS "~" copied up to the first '~' after 03 F0 (so a 0x7E in
+     * the info truncates it: CRC fails), aprs_rx_frame_len = bytes copied - 4. Every stock parser path
+     * clears aprs_rx_frame_ready, so each frame is seen here once. */
+    uint32_t i = 0;
+    while (i < 10 && aprs_rx_frame[i] != '~')           /* body starts after the first '~', as in the parser */
+        i++;
+    uint32_t n = (uint32_t)aprs_rx_frame_len + 2u - i;  /* total - 1 - (i + 1) */
+    if (aprs_rx_frame_ready && i < 10 && n >= MINF && n <= MAXF) {
+        const volatile uint8_t *f = aprs_rx_frame + i + 1;
+        uint16_t c = 0xFFFF;
+        for (uint32_t k = 0; k < n; k++)
+            c = crc_byte(c, f[k]);
+        if (c == 0xF0B8) {                  /* X.25 residue: CRC over body + FCS */
+            S->frames++;
+            APRS_ON_FRAME(f, n);
+        } else {
+            S->dropped++;
+        }
+    }
+    aprs_next_p14();
+}
+#else
+
+static int aprs_channel(void)
+{
+    return (rf_chan_rec[0x21] & 0x20) && !chan_is_digital();
+}
+
 #define FS      9600u
 #define SPB     8u                          /* samples per bit */
 #define NSL     4u                          /* slicers */
-#define STOCK_MAXF 191u                     /* body + FCS: what the stock UART path can deliver (<200 B incl. "+APRS:~" and "~") */
 #ifndef MAXF
 #define MAXF    STOCK_MAXF                  /* longest frame the demod collects (tnc: full AX.25) */
 #endif
-#define MINF    18u                         /* 2 addresses + ctl + pid + FCS */
 #define STEP    ((uint32_t)(4294967296ull * 1200u / FS))
 #define DUP_TICKS (2u * FS)                 /* same FCS within 2 s = same frame from another slicer */
 #define RATE_PERIOD (120000000u / FS - 1u)  /* TIM6 clock 120 MHz (measured) */
@@ -74,14 +138,6 @@ static const int8_t SS[SPB] = {0, 126, 33, -117, -63, 101, 90, -77};
 /* slicer d = mark * NUM > space * DEN  (space gains 0.5, 0.7, 1.0, 1.4: chosen on recorded bursts) */
 static const uint8_t NUM[NSL] = {2, 10, 1, 5};
 static const uint8_t DEN[NSL] = {1, 7, 1, 7};
-
-static uint16_t crc_byte(uint16_t c, uint8_t b)
-{
-    c ^= b;
-    for (int k = 0; k < 8; k++)
-        c = (c & 1) ? (uint16_t)((c >> 1) ^ 0x8408) : (uint16_t)(c >> 1);
-    return c;
-}
 
 static void frame_done(struct slicer *s)
 {
@@ -173,7 +229,6 @@ static void demod_sample(void)
 
 /* chained hooks: the next mod's handler, or the stock function (modbuild.py "Hook chaining") */
 void aprs_next_tim6(uint32_t mode);
-void aprs_next_p14(void);
 int  aprs_next_fcs(volatile uint8_t *start, uint32_t offset);
 
 void aprs_tim6(uint32_t mode)
@@ -196,11 +251,6 @@ static void demod_reset(void)
         s->phase = 0; s->len = -1; s->reg = 0; s->ones = 0; s->nbits = 0; s->byte = 0;
         s->last_d = 0; s->last_bit = 0;
     }
-}
-
-static int aprs_channel(void)
-{
-    return (rf_chan_rec[0x21] & 0x20) && !chan_is_digital();
 }
 
 void aprs_sigdec(void)
@@ -254,3 +304,4 @@ int aprs_fcs(volatile uint8_t *start, uint32_t offset)
         return 1;
     return aprs_next_fcs(start, offset);
 }
+#endif /* HW_APRS */

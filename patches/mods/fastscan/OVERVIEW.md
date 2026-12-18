@@ -18,7 +18,7 @@ boot RAM (frequency cache, `struct cache`: zeroed every boot, so entries are cha
   `freq_step_wrap` inside `vfo_scan_lo..hi` when `vfo_scan_range_on`, else band-wide with jumps between
   the region tables (VHF 0x080A0D24/D6C, 220 0x080A0E44/E8C, UHF 0x080A0C04/C4C, 18 regions,
   `region_info[3]`); grid-aligned to band lo; `freq_10hz_to_bcd(f, cur_chan_rec)`, then the same apply.
-  `0x20000CE4/5` set: `vfo_step` reloads the zone channel afterwards (left to stock).
+  `vfo_zone_reload[2]` (0x20000CE4/5) set: `vfo_step` reloads the zone channel afterwards (left to stock).
 
 ## Hooks
 - `scan_rec_load` sites in `scan_mem_step` (3) → `fastscan_load`: `probe_loop` advances `scan_idx` past

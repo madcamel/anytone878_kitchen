@@ -21,7 +21,7 @@ def snapshot(r, m):
     rec = struct.unpack("<I", r.peek(CHAN_REC, 4))[0]
     st = r.peek(m["ram"], 44)
     return dict(freq=struct.unpack("<I", r.peek(RX_FREQ, 4))[0] * 10, mode=r.peek(MODE, 1)[0],
-                aprs_on=bool(r.peek(rec + 0x21, 1)[0] & 0x20), sq=r.peek(SQ, 1)[0],
+                aprs_on=bool(r.peek(rec + 0x21, 1, raw=True)[0] & 0x20), sq=r.peek(SQ, 1)[0],
                 ticks=struct.unpack_from("<I", st, OFF_TICKS)[0],
                 frames=struct.unpack_from("<I", st, OFF_FRAMES)[0],
                 dropped=struct.unpack_from("<I", st, OFF_DROPPED)[0],

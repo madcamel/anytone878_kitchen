@@ -90,6 +90,9 @@ from current kernels; userspace KISS clients are unaffected.) Full-length AX.25 
 included.
 
 - **Receive:** decodes on the main channel (no need for "APRS Receive"). Frames also still go to the radio's own APRS inbox on channels with APRS Receive on.
+  On a radio with the APRS board (every D878UVII, a few D878UVs: built with `--hw-aprs`), the
+  frames come from the board instead, so the channel needs APRS Receive on, and a frame with a
+  0x7E byte in its text is lost (the board's framing).
 - **Transmit:** on the main channel's frequency, after waiting for the squelch to close (KISS P and
   SlotTime are honoured). TXDELAY from the host sets the preamble; until it sends one, the APRS
   setting's preamble is used. The radio **refuses to transmit** (drops the frame) while the channel

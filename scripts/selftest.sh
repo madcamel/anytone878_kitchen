@@ -27,6 +27,8 @@ build "band-unlock r1 D878UVII" 5ef9415eb00660fd236e8da3bf3bd01b5719f43b33b8503a
 	"$ROOT/out/D878UVII_V4.00_bandunlock_r1/D878UVII_V4.00_bandunlock_r1.bin" "$PY" "$ROOT/patches/mkpatch_bandunlock.py" uvii
 build "debug channel v2 (on r1) D878UV" 52ad22053fbfa64615bada2bbf5242b5e9630430049aab1244cb2538e2a033c8 \
 	"$ROOT/out/D878UV_V4.00_bandunlock_r1_dbg2/D878UV_V4.00_bandunlock_r1_dbg2.bin" "$PY" "$ROOT/patches/mkpatch_debug.py"
+build "debug channel v2 (on r1) D878UVII" 86b9c9bcefbb89b3040be348ebcf0b9cb0c5bffd45940f6c8f073f9889aa0749 \
+	"$ROOT/out/D878UVII_V4.00_bandunlock_r1_dbg2/D878UVII_V4.00_bandunlock_r1_dbg2.bin" "$PY" "$ROOT/patches/mkpatch_debug.py" uvii
 build "mods: baseline + capture" 84edf634835ba1380fcc2cc874fd10153c130768615358e304dfb59b0ab9a58c \
 	"$ROOT/out/D878UV_V4.00_base+capture/D878UV_V4.00_base+capture.bin" "$PY" "$ROOT/patches/modbuild.py" capture
 build "mods: baseline + aprs_rx" 1685f066c751b5d8bf9ee0e9c59a85890726560cb10944901d2b9d9f43a70aa6 \
@@ -37,6 +39,15 @@ build "mods: baseline + ais" 70606a89af02ffad58531e75214f9276cf3bbe7fc6d5d56a7ef
 	"$ROOT/out/D878UV_V4.00_base+ais/D878UV_V4.00_base+ais.bin" "$PY" "$ROOT/patches/modbuild.py" ais
 build "mods: baseline + tnc + ais + scope (chained hooks)" 0786343466795eff249614a6b3ffae4d7f9d23ebd94493bc3a0844ebf76a2731 \
 	"$ROOT/out/D878UV_V4.00_base+tnc+ais+scope/D878UV_V4.00_base+tnc+ais+scope.bin" "$PY" "$ROOT/patches/modbuild.py" tnc ais scope
+for model in uv uvii; do
+	check "mods $model: tnc ais scope knobmenu fastscan scanstay selfflash (each test emulated on the $model image)" \
+		"$PY" -I "$ROOT/patches/modbuild.py" --model $model tnc ais scope knobmenu fastscan scanstay selfflash
+done
+check "mods uv --hw-aprs: tnc on board frames (no demod hooks)" \
+	"$PY" -I "$ROOT/patches/modbuild.py" --hw-aprs tnc selfflash
+check "modbuild refuses aprs_rx on an APRS-board radio (UVII)" sh -c "'$PY' -I '$ROOT/patches/modbuild.py' --model uvii aprs_rx 2>&1 | grep -q 'APRS board'"
+check "UVII model: map consistent; band-unlock sites, radio.py translation, flash.py model guard" \
+	"$PY" -I "$ROOT/tools/test_models.py"
 check "selfflash: flasher emulated (USB + flash controller models, both bank1 page sizes)" \
 	"$PY" "$ROOT/tools/selfflash.py" selftest
 check "modbuild refuses capture+aprs_rx (same TIM6 hook)" sh -c "'$PY' -I '$ROOT/patches/modbuild.py' capture aprs_rx 2>&1 | grep -q 'either/or'"

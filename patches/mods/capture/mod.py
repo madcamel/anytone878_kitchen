@@ -13,6 +13,7 @@ HOOKS = [
 
 
 def test(e, m, fw):
+    tim6_site = next(h["site"] for h in m["mod"].HOOKS if "_tim6}" in h["asm"])   # this model's TIM6 hook site
     """e: modemu.Emu on the built image; m: this mod's layout (ram, ram_len, syms); fw: name->addr."""
     ram, n = m["ram"], m["ram_len"] - 16
     MODE, ADC, SQ = fw["tim6_audio_mode"], fw["adc_pc0_rx_audio"], fw["ana_sq_open"]
@@ -23,7 +24,7 @@ def test(e, m, fw):
     def tick(mode, sample, sq):
         e.w8(MODE, mode); e.w16(ADC, sample); e.w8(SQ, sq)
         # enter at the hook site as TIM6_IRQHandler does: r0 = mode, {r4, pc} on the stack
-        e.run_from(0x08004A4C, regs=dict(r0=mode), stack=(0x4444, 0x08000101))
+        e.run_from(tim6_site, regs=dict(r0=mode), stack=(0x4444, 0x08000101))
 
     def hdr():
         st, wr, left, trig, seq, ticks = struct.unpack("<BxHHHII", e.read(ram, 16))

@@ -163,6 +163,8 @@ The UVII V4.00 (2025-07-25) image is the same codebase: 81 % of 16-byte chunks a
 
 UVII addresses: table sites 0x0805FB22, 0x0805FB34, 0x0805FDC6, 0x0805FED4, 0x0805FF3A, 0x0806AECA, 0x0806AFD8, 0x0806B15C, 0x0806B2E6. DMR sites 0x080832A2, 0x08083318, 0x08083426, 0x080834A2, 0x08083514. RX tables UHF 0x080A0C3C/0x080A0C84, VHF 0x080A0D5C/0x080A0DA4, 220 0x080A0E7C/0x080A0EC4. TX tables UHF 0x080A0CCC/0x080A0D14, VHF 0x080A0DEC/0x080A0E34, 220 0x080A0F0C/0x080A0F54. The stubs sit at the same addresses as on the D878UV. 565 bytes changed, and the length is unchanged (0xE3640, matching the stock `.CDI`).
 
+`patches/model.py` (the general UV → UVII address map used by the debug channel and the mods) agrees with all 14 sites; `tools/test_models.py` checks this. The debug baseline for the UVII is `mkpatch_debug.py uvii` (same dead-code holes, ported and re-checked against the UVII bytes).
+
 What the signature port does **not** prove: that the UVII has no *additional* band checks the D878UV lacks. Its extra 64 bytes are unexplained. The same hardware caveats apply.
 
 ## Suggested first test

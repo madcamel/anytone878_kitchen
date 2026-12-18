@@ -193,6 +193,16 @@ points: `APRS_DEMOD_ON()` (when the demod runs) and `APRS_ON_FRAME()` (every CRC
 It also raises the demod's frame limit to full AX.25 (330 body bytes). Frames over the stock
 191-byte limit go only to the host. Using it: `docs/features.md` "KISS TNC".
 
+**With the APRS board** (`HW_APRS`: `modbuild.py --hw-aprs`, the default for `--model uvii`): no
+demodulator. The hooks marked `sw_aprs` in `aprs_rx/mod.py` are dropped and only `aprs_p14` stays.
+Before the stock parser runs, it finds the board frame in `aprs_rx_frame` (body after the first
+`~`, length from `aprs_rx_frame_len` + 2), checks the CRC and passes the frame to the host.
+`aprs_rx_frame_byte` only sets `aprs_rx_frame_ready` on APRS Receive channels (analog, no holdoff,
+audio open). It ends a frame at the first `~` after `03 F0`, so a 0x7E in the info field gives a
+bad CRC (counted as dropped). The u8 length caps frames at 245 bytes (body + FCS). Every
+parser path clears `ready` (`bt_rx_reset` or explicitly), so each frame reaches the host once.
+Untested on board hardware; the emulation test feeds frames in the stock layout.
+
 **Mode.** The main menu gets a last row, "TNC Mode: Off/On"; Enter toggles it, and so does
 `kiss.py on`. Both just post a request; task p3 does the work (`tnc_mode_apply`).
 - **Entering** turns dual watch off (`radio_settings[0x2D]`) and clears the main channel's mode bits

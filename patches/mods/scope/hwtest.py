@@ -61,7 +61,7 @@ def snap():
     for prio in list(range(16)) + [30, 62, 63]:
         t = u32(0x20013930 + 4 * prio)
         if t not in (0, 1):
-            d["task%d.stat" % prio] = r.peek(t + 0x30, 1)[0] & ~0x01 if prio in (0,) else r.peek(t + 0x30, 1)[0]
+            d["task%d.stat" % prio] = r.peek(t + 0x30, 1, raw=True)[0] & ~0x01 if prio in (0,) else r.peek(t + 0x30, 1, raw=True)[0]
     return d
 
 

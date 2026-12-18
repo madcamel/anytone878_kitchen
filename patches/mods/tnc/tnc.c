@@ -9,7 +9,8 @@
  * channel, reloaded from NAND with its own mode, is made analog again. While on:
  *   RX   the demod runs on every analog channel (not only "APRS Receive" ones); every CRC-checked
  *        frame goes to the host as C0 00 <body, escaped, no FCS> C0. The stock APRS hand-over is
- *        unchanged (APRS Receive channels only).
+ *        unchanged (APRS Receive channels only). With HW_APRS (APRS board) the frames are the board's:
+ *        "APRS Receive" channels only, up to 245 bytes (aprs_rx_frame_len is a u8), cut at a 0x7E in the info.
  *   TX   KISS data frames (cmd 0, any port) are sent as AFSK1200 through the stock APRS TX path
  *        (rf_cmd_post(0x16) -> rf_tx_aprs_afsk -> aprs_tx_frame_prepare, where tnc_prepare puts our
  *        frame in place of the stock one) on the main side's frequency, after p-persistent
@@ -29,10 +30,12 @@
  * slot is erased SPI flash, so the icon comes from ICON below). */
 #include "fw.h"
 
-static int tnc_demod_on(void);
 static void tnc_on_frame(const uint8_t *buf, uint32_t n);
+#if !defined(HW_APRS) || !HW_APRS
+static int tnc_demod_on(void);
 #define MAXF 332u                           /* full AX.25: TXMAX body + FCS */
 #define APRS_DEMOD_ON() tnc_demod_on()
+#endif
 #define APRS_ON_FRAME(buf, n) tnc_on_frame((const uint8_t *)(buf), (n))
 #include "aprs_rx/aprs_rx.c"
 
@@ -95,10 +98,12 @@ static struct tnc *T(void)
     return t;
 }
 
+#if !HW_APRS
 static int tnc_demod_on(void)
 {
     return aprs_channel() || (T()->on && !chan_is_digital());
 }
+#endif
 
 static void tnc_on_frame(const uint8_t *buf, uint32_t n)       /* p14 */
 {

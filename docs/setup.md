@@ -123,6 +123,25 @@ keep the checkout, or the project directory you pass to `bootstrap.sh`, on a pla
 
 The expected firmware files and hashes are listed in `firmware/README.md` and `tools/hcfg.py`.
 
+**D878UVII.** Put its firmware next to the UV's (`scripts/get_firmware.py` takes both; the UV
+firmware is still needed, because every address the harness knows is a D878UV address and
+`patches/model.py` maps them onto the UVII image). Then build with the model named:
+
+```sh
+.venv/bin/python -I patches/mkpatch_bandunlock.py uvii
+.venv/bin/python -I patches/mkpatch_debug.py uvii
+.venv/bin/python -I patches/modbuild.py --model uvii tnc ais scope knobmenu fastscan scanstay selfflash
+```
+
+Everything else (`tools/flash.py`, `tools/radio.py`, `kiss.py`, …) detects the model from the radio.
+Write annotations and mods in D878UV addresses as usual; the UVII is translated at build and peek
+time. Not available on the UVII: the `capture` mod (needs more RAM; a development tool anyway) and
+`aprs_rx` (the UVII decodes APRS in hardware). `tnc` works and takes its frames from the APRS board.
+
+**APRS board on a D878UV.** A few D878UVs have the APRS board too (menu: Aprs Bord Ver shows a
+version). Build for them with `modbuild.py --hw-aprs …`: `tnc` then uses the board's frames
+instead of its own demodulator, and `aprs_rx` isn't needed (it is refused).
+
 **Getting a radio onto the harness** (once): back up the NAND first (`tools/radio.py dump`, see
 Radio safety), then flash a build that includes `selfflash` in bootloader mode: `tools/flash.py
 out/<build>` asks you to power on holding PTT + PF3. From then on every flash is buttonless.

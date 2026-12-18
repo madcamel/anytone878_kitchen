@@ -114,11 +114,11 @@ static int may_probe(void)                       /* memory scan */
     return S->enabled && scan_mode == 2 && !rf_tx_active;
 }
 
-/* VFO scan. 0x20000CE4/5 (side A/B): vfo_step reloads that side's zone channel after writing the
+/* VFO scan. vfo_zone_reload[side]: vfo_step reloads that side's zone channel after writing the
  * frequency, so the probed frequency would never be used: left to stock. */
 static int may_probe_vfo(void)
 {
-    const volatile uint8_t *zone_reload = (const volatile uint8_t *)0x20000CE4u;
+    const volatile uint8_t *zone_reload = vfo_zone_reload;
     return S->enabled && (S->flags & F_VFO) && scan_mode == 1 && !rf_tx_active
         && !zone_reload[radio_settings[0x2C] ? 1 : 0];
 }
@@ -477,10 +477,10 @@ void fastscan_dwell(void)
  * band-edge jumps use; band-unlock patched region 1). */
 static uint32_t region_edge(uint32_t b, uint32_t hi)
 {
-    static const uint32_t LO[4] = { 0, 0x080A0D24u, 0x080A0E44u, 0x080A0C04u };
+    static const volatile uint32_t *const LO[4] = { 0, rx_region_vhf, rx_region_220, rx_region_uhf };
     uint32_t r = region_info[3];
     if (r >= 18) return hi ? 0 : 0xFFFFFFFFu;
-    return *(const volatile uint32_t *)(LO[b] + (hi ? 0x48u : 0u) + 4 * r);
+    return LO[b][(hi ? 18u : 0u) + r];
 }
 
 /* Hook: vfo_step -> freq_10hz_to_bcd(next, cur_chan_rec). Stock has computed its next frequency g1
@@ -496,7 +496,7 @@ void fastscan_vfo(uint32_t g1, uint8_t *rec)
     S->cold_apply = 0;
     int probing = rec == cur_chan_rec && may_probe_vfo();
     if (probing) {
-        uint32_t step = *(const volatile uint32_t *)(0x080A0BDCu + 4u * (radio_settings[8] < 10 ? radio_settings[8] : 5));
+        uint32_t step = freq_step_table[radio_settings[8] < 10 ? radio_settings[8] : 5];
         uint32_t up = scan_dir, range = vfo_scan_range_on, lo = vfo_scan_lo, hi = vfo_scan_hi;
         uint32_t t0 = session_begin();
         for (uint32_t n = 0; n < 2000; n++) {
