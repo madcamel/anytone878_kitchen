@@ -248,3 +248,6 @@
 20000CD0 vfo_scan_lo            u32    # 10 Hz units
 20000CCC vfo_scan_hi            u32    # 10 Hz units
 20001086 backlight_lit          u8     # 1 while the LCD backlight is on (backlight_on / backlight_off); the first key while 0 only wakes it
+20008A55 scan_prio_sel          u8     # scan list priority: 0 off, 1 prio ch 1, 2 prio ch 2, 3 both
+20008A56 scan_prio_ch1          u16    # 0xFFFF none, 0 = selected channel, else channel + 1
+20008A58 scan_prio_ch2          u16    # same, priority channel 2

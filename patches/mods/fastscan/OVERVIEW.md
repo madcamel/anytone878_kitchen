@@ -68,6 +68,10 @@ boot RAM (frequency cache, `struct cache`: zeroed every boot, so entries are cha
 ## Traps
 - Mod RAM survives resets and reflashes: bump `MAGIC` on any struct change (`init` reinitialises).
 - Never hold `OSSchedLock` across a pend.
+- `keypad_scan` lives in the same p14 loop as `scan_tick`: anything that holds p14 inside the scan step must
+  poll it (`poll_keys` between probes), or short key taps are lost. It posts released keys and waits for p10,
+  so a `scan_stop` can run inside our loop: every loop re-checks `may_probe*()` after polling, and the VFO hook
+  then leaves the record alone (stock `scan_stop` already saved it).
 - Host polling the debug channel flat out (~1400 peeks/s) starves p14: sample ≥ 0.05 s apart.
 
 ## Testing
