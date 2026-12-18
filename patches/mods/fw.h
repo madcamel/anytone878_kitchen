@@ -96,6 +96,8 @@ uint32_t scan_idx_next_valid(uint32_t idx, uint32_t dir);   /* first used, non-d
 int  scan_idx_is_priority(void);                   /* scan_idx is a priority channel */
 void scan_dwell_reset(void);                       /* end of a stock step: dwell 40 ms, step state cleared */
 void scan_rec_load(void);                          /* scan_list[scan_idx] (or the selected slot) -> cur_chan_rec */
+void keypad_scan(void);                            /* p14 key poll: matrix read, debounce, posts released keys
+                                                      to p10 and waits until handled (key_post_wait) */
 void chan_change_ui_post(void);                    /* standby redraw after a channel change (what stock scan posts) */
 extern volatile uint8_t backlight_lit;             /* 1 while the LCD backlight is on */
 /* VFO scan (scan_mode 1): scan_vfo_step -> vfo_step(dir, 0): next frequency (step table, range or

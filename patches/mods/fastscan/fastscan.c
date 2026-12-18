@@ -352,6 +352,15 @@ static uint32_t session_begin(void)
     return DWT_CYCCNT;
 }
 
+/* The keypad is polled by task_p14's own loop, which waits while we probe inside scan_tick: poll it
+ * between probes, or a short key press (Scan to stop it) falls inside a probe run and is never seen.
+ * keypad_scan hands released keys to p10 and waits until they are handled, so a stop runs right here;
+ * callers check may_probe*() afterwards. No bus semaphore or scheduler lock may be held. */
+static void poll_keys(void)
+{
+    keypad_scan();
+}
+
 static int budget_out(uint32_t t0)
 {
     uint32_t el = DWT_CYCCNT - t0;
@@ -423,6 +432,7 @@ static void probe_loop(void)
     }
     for (uint32_t n = 0; n <= 50; n++) {
         uint32_t r = probe();
+        poll_keys();
         if (r == R_HOT) { S->hot++; break; }
         if (r == R_UNSURE) { S->unsure++; break; }
         if (budget_out(t0))
@@ -484,12 +494,14 @@ void fastscan_vfo(uint32_t g1, uint8_t *rec)
     init();
     uint32_t g = g1;
     S->cold_apply = 0;
-    if (rec == cur_chan_rec && may_probe_vfo()) {
+    int probing = rec == cur_chan_rec && may_probe_vfo();
+    if (probing) {
         uint32_t step = *(const volatile uint32_t *)(0x080A0BDCu + 4u * (radio_settings[8] < 10 ? radio_settings[8] : 5));
         uint32_t up = scan_dir, range = vfo_scan_range_on, lo = vfo_scan_lo, hi = vfo_scan_hi;
         uint32_t t0 = session_begin();
         for (uint32_t n = 0; n < 2000; n++) {
             uint32_t r = judge(g, SEL_SLOT);
+            poll_keys();
             if (r == R_HOT) { S->hot++; break; }
             if (r == R_UNSURE) { S->unsure++; break; }
             if (budget_out(t0))
@@ -514,9 +526,12 @@ void fastscan_vfo(uint32_t g1, uint8_t *rec)
         }
         session_end(t0);
     }
-    if (scan_mode != 1) {                         /* stopped meanwhile (or not scanning): stock's value */
-        g = g1;
+    if (scan_mode != 1) {
         S->cold_apply = 0;
+        if (probing)                              /* stopped while probing (a key, via poll_keys): scan_stop
+                                                     saved the VFO at the current frequency; stay there */
+            return;
+        g = g1;                                   /* not scanning (knob step etc.): stock's value */
     }
     freq_10hz_to_bcd(g, rec);
 }

@@ -115,6 +115,13 @@ def test(e, m, fw):
         log["apply"].append(e.r8(SCAN_IDX))
         chip["regs"][0x33] = 0x4493; chip["regs"][0x49] = 0x0E19
 
+    kp = dict(calls=0, stop_at=0)                 # keypad_scan: stop_at = n stops the scan on the n-th poll
+
+    def keys(e):
+        kp["calls"] += 1
+        if kp["calls"] == kp["stop_at"]:
+            e.w8(SCAN_MODE, 0); e.w8(SCAN_IDX, 36)   # Scan key -> scan_stop: idx = zone position
+
     def sem(d):
         def f(e):
             log["sem"] += d
@@ -125,6 +132,7 @@ def test(e, m, fw):
                   ("scan_rec_load", lambda e: log["rec"].append(e.r8(SCAN_IDX))),
                   ("sides_reload_freqs", lambda e: None), ("chan_apply", apply),
                   ("chan_change_ui_post", lambda e: None), ("ui_alert_close", lambda e: None),
+                  ("keypad_scan", keys),
                   ("scan_step_delay", lambda e: None), ("OSTimeDly", lambda e: log["dly"].append(e.arg(0))),
                   ("OSSemPend", sem(1)), ("OSSemPost", sem(-1)),
                   ("at1846_profile_analog", lambda e: log.__setitem__("prof", log["prof"] + 1)),
@@ -266,6 +274,16 @@ def test(e, m, fw):
     e.call(fw["scan_mem_step"])
     assert fired[0] and log["rec"] == [] and e.r8(SCAN_IDX) == 36, (fired, log["rec"], e.r8(SCAN_IDX))
     assert e.r32(S + O_RACES) == races + 1 and log["apply"] == [36], "chan_apply must still re-apply"
+    # the keypad is polled between probes (p14 can't reach its own poll meanwhile): a Scan press there
+    # stops the scan the same way
+    e.stub(fw["OSTimeDly"], lambda e: None)
+    kp["calls"], kp["stop_at"] = 0, 2
+    e.w8(SCAN_MODE, 2); e.write(SCAN_DWELL, bytes(2)); e.w8(SCAN_IDX, 3)
+    log["rec"].clear(); log["apply"].clear()
+    e.call(fw["scan_mem_step"])
+    assert kp["calls"] == 2 and log["rec"] == [] and e.r8(SCAN_IDX) == 36 and e.r32(S + O_RACES) == races + 2, (
+        kp, log["rec"], e.r8(SCAN_IDX))
+    kp["stop_at"] = 0
     assert log["sem"] == 0
 
     # VFO scan: the real vfo_step(up, 0); 5 kHz steps; 14.664 MHz carries a signal
@@ -306,6 +324,14 @@ def test(e, m, fw):
     f, sk, dw, ap = vstep(14150000)
     assert f == 14150500 and sk == 0 and dw == 4, (f, sk, dw)
     e.w8(S + O_ENABLED, 1)
+    # a key stop between VFO probes: scan_stop saved the VFO at the current frequency; it stays there
+    saved = []
+    e.stub(fw["chan_rec_save_current"], lambda e: saved.append(int(e.read(REC, 4).hex())))   # stock vfo_step
+    kp["calls"], kp["stop_at"] = 0, 3                       # saves when not scanning, like after a knob step
+    e.w16(S + O_BUDGET, 5000)
+    f, sk, dw, ap = vstep(14150000)
+    assert f == 14150000 and kp["calls"] == 3 and saved == [14150000], (f, kp, saved)
+    kp["stop_at"] = 0
     assert log["sem"] == 0
     # the painter hooks: substitute only while disp_on and scanning
     sy = m["syms"]
@@ -325,4 +351,4 @@ def test(e, m, fw):
     e.call(sy["fastscan_draw_name"], 2, 0, 0x9B, 0x10)
     assert got == [14100000, b"PROB", 14112500, b"REAL"], got
     e.w8(S + O_DISP_ON, 0)
-    return "walking display via painter hooks (radio state untouched, off with the backlight), VFO scan (range wrap, band-wide, region edge handed back, budget, zone-channel side and disabled = stock), stop while probing (no record load, index left alone), frequency cache (one NAND read per entry, flushed after a 2 s gap), real scan_mem_step: floors learnt, only hot channels applied, band front ends, probe setup + 0x5A restore, budget -> quiet apply with 1-tick dwell, disabled = stock, out-of-range -> stock"
+    return "key polls between probes stop the scan (memory: no record load; VFO: frequency kept), walking display via painter hooks (radio state untouched, off with the backlight), VFO scan (range wrap, band-wide, region edge handed back, budget, zone-channel side and disabled = stock), stop while probing (no record load, index left alone), frequency cache (one NAND read per entry, flushed after a 2 s gap), real scan_mem_step: floors learnt, only hot channels applied, band front ends, probe setup + 0x5A restore, budget -> quiet apply with 1-tick dwell, disabled = stock, out-of-range -> stock"
