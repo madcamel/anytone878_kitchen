@@ -516,6 +516,12 @@
 08062ed2 rf_freq_select_active
 080630fe sides_reload_freqs
 080631d2 rf_side_sync_main
+08063a76 scan_dwell_reset
+080641fe scan_start
+0806456c scan_mem_step
+08065594 scan_stop
+080656d6 scan_vfo_step
+08065c86 scan_tick
 080662a6 roam_once_start
 08066a08 evt_dequeue
 08066a38 evt_enqueue
