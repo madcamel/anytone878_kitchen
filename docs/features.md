@@ -26,6 +26,30 @@ clockwise moves down, counter-clockwise moves up. Everywhere else the knob does 
 always did (channel/VFO steps in standby, cursor in the scope). Nothing to set up on the radio. To flip the direction,
 swap `KEY_DOWN`/`KEY_UP` in `patches/mods/knobmenu/knobmenu.c`.
 
+## Fast scan
+
+Build the `fastscan` mod into your image (`patches/modbuild.py tnc ais scope knobmenu fastscan selfflash`; it combines
+with every other mod) and flash it. Nothing to set up: memory scan and VFO scan just run faster. Start, stop and
+resume a scan exactly as before.
+
+- **How:** stock checks one channel every ~0.2 s because it fully switches to each one. The mod takes a quick
+  signal-strength reading of the channels ahead (~16 ms each) and only lets the radio switch to ones that might
+  hold a signal. The radio's own squelch, tone and resume settings still decide whether it stops.
+- **Speed:** about 4x on a quiet memory list (a 50-channel lap in about 2.4 s instead of 10.5 s; the channel-name
+  display costs a little, 1.5 s without it) and about 6x on a VFO range (600 kHz at 12.5 kHz in about 2.3 s instead
+  of 15 s).
+- **Display:** while it skips quiet channels the screen shows the channel being checked, about 10 a second
+  (name or frequency, whichever your display mode is). With the backlight off it skips those updates and
+  scans a bit faster.
+- **Squelch level:** the cut-off was measured at the squelch level the radio had during testing (a channel
+  must read 6 dB over the noise to be checked by the radio). At a much lower squelch level, very weak signals
+  that would open your squelch can be skipped. If you run squelch wide open, lower `MARGIN` in
+  `patches/mods/fastscan/fastscan.c` (re-measure with `patches/mods/fastscan/sqsweep.py`).
+- With priority channels on, stock still checks the priority channel every other step, so expect about half
+  the speedup.
+- Not sped up: priority channel checks, and the one step where a VFO scan without a scan range jumps to the
+  next band (stock speed).
+
 ## KISS TNC
 
 Build the `tnc` mod instead of `aprs_rx` (it includes the APRS decoder, so the two are either/or):

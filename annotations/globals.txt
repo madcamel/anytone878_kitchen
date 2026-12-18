@@ -240,3 +240,11 @@
 200003A4 scan_idx               u8     # index into scan_list; 0x32 = the selected channel slot
 200003EB scan_list_count        u8
 20000C9F scan_dir               u8     # 1 up, 0 down
+20003E94 zone_chans_a           u16[250] # channel numbers of side A's current zone (0xFFFF = empty)
+20004088 zone_chans_b           u16[250] # same, side B
+20000CA6 scan_sel_pos           u16    # zone position of the selected channel: scan_rec_load loads zone_chans_[side][it] for the 0x32 slot
+20000CCB scan_sel_in_list       u8     # set by scan_start: the selected channel is a scan_list member (no 0x32 slot; idx wraps at 0x31)
+20000C9E vfo_scan_range_on      u8     # VFO scan limited to vfo_scan_lo..vfo_scan_hi (with wrap); else band-wide with region-edge jumps
+20000CD0 vfo_scan_lo            u32    # 10 Hz units
+20000CCC vfo_scan_hi            u32    # 10 Hz units
+20001086 backlight_lit          u8     # 1 while the LCD backlight is on (backlight_on / backlight_off); the first key while 0 only wakes it

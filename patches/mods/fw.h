@@ -75,9 +75,38 @@ void settings_save_nand(void);                     /* radio_settings[0..0xEF] (+
 void chan_rec_save_current(void);                  /* cur_chan_rec -> NAND (VFO block or its memory channel) */
 void rf_cmd_post(uint32_t cmd);
 void freq_10hz_to_bcd(uint32_t f, uint8_t *out);
+void ui_draw_text_centered(uint32_t font, uint32_t x0, uint32_t x1, uint32_t y0, uint32_t y1, uint32_t h,
+                           const uint8_t *txt);   /* (arg roles from the standby painters' calls) */
 void frontend_tune_pwm_write(uint32_t v);          /* RX tracking filter (TIM3 CCR1) */
 extern volatile uint16_t rf_tune_cal_vhf[39], rf_tune_cal_220[6], rf_tune_cal_uhf[13];
 void key_pf_vfo_mr(void);                          /* stock VF/MR toggle of the main side (screen 0/9 only) */
+
+/* --- stock memory scan (driven from task_p14 by scan_tick -> scan_mem_step) --- */
+extern volatile uint8_t  scan_mode;                /* 0 off, 1 VFO, 2 memory, 3/4 other */
+extern volatile uint8_t  scan_idx;                 /* index into scan_list; 0x32 = the selected-channel slot */
+extern volatile uint8_t  scan_list_count;
+extern volatile uint8_t  scan_dir;                 /* 1 up, 0 down */
+extern volatile uint16_t scan_list[50];            /* channel numbers, 0xFFFF = empty */
+extern volatile uint16_t scan_dwell_10ms;          /* per-step countdown (tmr_10ms_dmr_cb) */
+extern volatile uint16_t zone_chans_a[250], zone_chans_b[250];   /* current zone's channel numbers per side */
+extern volatile uint16_t scan_sel_pos;             /* zone position of the selected channel (the 0x32 slot) */
+extern volatile uint8_t  scan_sel_in_list;         /* selected channel is a list member: no 0x32 slot */
+void scan_idx_step(void);                          /* scan_idx +/- 1 with wrap (no priority logic) */
+uint32_t scan_idx_next_valid(uint32_t idx, uint32_t dir);   /* first used, non-deleted entry from idx */
+int  scan_idx_is_priority(void);                   /* scan_idx is a priority channel */
+void scan_dwell_reset(void);                       /* end of a stock step: dwell 40 ms, step state cleared */
+void scan_rec_load(void);                          /* scan_list[scan_idx] (or the selected slot) -> cur_chan_rec */
+void chan_change_ui_post(void);                    /* standby redraw after a channel change (what stock scan posts) */
+extern volatile uint8_t backlight_lit;             /* 1 while the LCD backlight is on */
+/* VFO scan (scan_mode 1): scan_vfo_step -> vfo_step(dir, 0): next frequency (step table, range or
+ * region edges) -> freq_10hz_to_bcd(f, cur_chan_rec) -> reload, apply, delay, scan_dwell_reset */
+extern volatile uint8_t  vfo_scan_range_on;
+extern volatile uint32_t vfo_scan_lo, vfo_scan_hi;    /* 10 Hz units */
+uint32_t freq_step_wrap(uint32_t f, uint32_t hi, uint32_t lo, uint32_t step, uint32_t up);   /* +-step, wraps */
+extern volatile uint8_t  region_info[8];           /* +3 = region index (band tables) */
+void chan_rec_read_nand(uint32_t chan, uint8_t *dst);   /* raw 0x80-byte channel record (2 x 0x40 SPI reads) */
+int  nand_blk_is_active(uint32_t addr);            /* A/B bank select: this 0x40000 block (else +0x20000) */
+void spiflash_read_span(uint32_t addr, uint8_t *dst, uint32_t n);   /* takes spiflash_bus_sem; 2 KB page cache */
 
 /* --- USB CDC link (docs/pc_link.md) --- */
 extern volatile uint8_t  pc_buf[1024];             /* EP3 OUT packets land at [0..63] */
@@ -141,5 +170,7 @@ extern volatile uint32_t OSTime;                   /* 5 ms ticks since boot (als
 void OSSemPend(void *ev, uint32_t timeout, uint8_t *err);
 uint32_t OSSemPost(void *ev);
 void OSTimeDly(uint32_t ticks);                    /* 5 ms ticks */
+void OSSchedLock(void);                            /* no task switch until OSSchedUnlock; never pend inside */
+void OSSchedUnlock(void);
 uint32_t OSTaskCreate(void (*task)(void *), void *arg, uint32_t *ptos, uint32_t prio);
 #endif

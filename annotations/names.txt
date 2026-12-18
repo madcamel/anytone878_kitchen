@@ -273,11 +273,13 @@
 08016024 scan_idx_next_valid
 080160d8 chan_change_ui_post
 08016112 chan_apply
+080163da chan_rec_rx_10hz
 08016544 side_vfo_mode_get
 080166b8 chan_rec_freq_10hz
 080166f6 freq_clamp_to_region
 08016a00 freq_digits_to_10hz
 08016ce0 freq_10hz_to_bcd
+08016d9a vfo_step
 080173a4 chanset_vis_to_field
 0801768a chanset_build_options
 0801881a key_pf_vfo_mr
@@ -418,6 +420,7 @@
 08047fb8 menu_L3_enter
 08048116 menu_L3_back
 080482fa menu_L4_show
+0804bb50 freq_step_wrap
 0804bdc4 menu_L4_up
 0804be4c menu_L4_down
 0804bed4 menu_L4_ev3_nop
@@ -678,6 +681,7 @@
 0807c5a4 USART2_IRQHandler
 0807c5e0 iwdg_arm_reset
 0807c770 RTC_IRQHandler
+0807ccc8 backlight_off
 0807cce4 backlight_on
 0807d14a pc_write_codeplug_block
 0807f52e pc_factory_select_bank

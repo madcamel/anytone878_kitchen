@@ -4,7 +4,7 @@ On-radio spectrum waterfall. User guide: `docs/mods.md`, `docs/features.md`. Gen
 ## Structure
 - Own uC/OS task, prio 15, created on first open (`OSTCBPrioTbl[15]` decides, so reset-safe); scans under `at1846_bus_sem`; p12 draws under `lcd_bus_sem`. screen_id 0x22 (the only one a mod may use).
 - Entry = `key_fn_table[55]` ("Predicting", stock nop), re-installed by its hooks (the RAM table is rebuilt at boot).
-- RAM 2832 B + 1.5 KB task stack in the boot-RAM slice (`RAM_BOOT`, dead `AppTaskStart` stack; zeroed every boot, so the task is always recreated after a reset). A stock screen takeover runs `chan_apply` (~800 B worst case) on it; check high-water with `hwtest.py`.
+- RAM 2832 B + 1152 B task stack in the boot-RAM slice (high-water 328 B) (`RAM_BOOT`, dead `AppTaskStart` stack; zeroed every boot, so the task is always recreated after a reset). A stock screen takeover runs `chan_apply` (~800 B worst case) on it; check high-water with `hwtest.py`.
 - Waterfall history = WF_ROWS (32) full-width rows (one nibble per column, coarse speeds repeat each measurement), drawn 2 px tall. Fixed layout on purpose: a speed change needs no conversion and causes no visible jump.
 - `gen` bump = new sweep. With `quick` set (open/zoom) it's a new view: history cleared, a QUICK (every 8th column) pass first that adds no row; `zoom()` pre-fills `cur[]` from the old view. Without `quick` it's a speed change: history untouched.
 - Live spectrum: each step widens `sp_lo..sp_hi` and sets `D_COLS`; the renderer is posted every POST_EVERY steps and draws just those columns (`draw_cols`). p12 preempts the scan task, never the reverse, so p12 consumes the range without locking; a torn update loses at most a column until the next full spectrum draw.

@@ -107,7 +107,7 @@ r.poke(0x20000951, b"\0", any_addr=True)      # "stock took the screen": the sca
 assert wait_idle(), "scope did not return to idle after the screen takeover"
 time.sleep(1.5)
 assert os_ok(), "OS frozen after the task-side exit"
-STACK, WORDS = BOOT, 384                      # scan stack in the boot-RAM slice (painted at task creation)
+STACK, WORDS = BOOT, 288                      # scan stack in the boot-RAM slice (painted at task creation)
 st = b"".join(r.peek(STACK + i, 128) for i in range(0, 4 * WORDS, 128))
 unused = next((i for i in range(WORDS) if st[4 * i:4 * i + 4] != b"\xa5" * 4), WORDS)
 print("scan stack: %d of %d bytes used" % (4 * (WORDS - unused), 4 * WORDS))

@@ -12,7 +12,7 @@ Harness for reverse engineering and modifying the AT-D878UV (and UVII) V4.00 fir
 
 ## Status
 - ~700/3100 functions named, ~60 RAM globals. Mapped: hardware, RTOS, tasks/timers, RF command path, band limits, menu/UI, PC link, SCT3258 protocol.
-- On hardware: band-unlock r1 (UV + UVII; `docs/patch.md`), debug channel (peek/poke/call/key over USB in normal operation), self-flash, mods `aprs_rx`, `tnc` (digipeats heard back), `scope`, `knobmenu`, `ais` (HackRF + real shore stations; below RTL-SDR sensitivity).
+- On hardware: band-unlock r1 (UV + UVII; `docs/patch.md`), debug channel (peek/poke/call/key over USB in normal operation), self-flash, mods `aprs_rx`, `tnc` (digipeats heard back), `scope`, `knobmenu`, `ais` (HackRF + real shore stations; below RTL-SDR sensitivity), `fastscan` (memory + VFO scan; HackRF ground truth vs stock).
 - **Doesn't work:** AM receive (AT1846S is FM-only, no I/Q; SCT3258 I/Q mode needs Sicomm's own RF chip). 100–129.8 MHz and >570 MHz (no VCO divider for them).
 - Next ideas: DMR data sniffer (copy `DIGC_DATA_FRAME` bursts to a RAM ring); flat discriminator audio (AT1846S reg 0x58 bypasses); emulator for UI patch testing.
 - Unknowns: RF cmd codes 4/5/6/8–0x0C/0x10/0x11/0x14–0x16; ops behind `sct_query`/`sct_command`; SCT fields 0x07/0x3B/0x73; I2C device 0x3A; ADC PC2; full codeplug layout (partial: `docs/ref/anytone-flash-tools`); USB device lib names; AT1846S 280–400 MHz; where the menu highlight is held.
@@ -117,7 +117,7 @@ Harness for reverse engineering and modifying the AT-D878UV (and UVII) V4.00 fir
 
 ## Mods (`docs/mods.md`; per-mod `patches/mods/<name>/OVERVIEW.md`)
 - Baseline = band-unlock r1 + debug channel. Everything else is a mod: `mod.py` (NAME, VERSION, RAM, SOURCES, HOOKS, `test()`, optional `prebuild`) + one C file; `patches/modbuild.py A B…` → `out/D878UV_V4.00_base+A+B/`. **Always include `selfflash`.**
-- Mod area: header `D878MODS` at 0x080E7800, code from 0x080E7C00; RAM slices from 0x20015720 (~10 KB total; `tnc`+`ais`+`scope` leave ~1.5 KB). Boot-RAM slices (`RAM_BOOT`, 1632 B pool, zeroed every boot, use only after boot: scope's task stack lives there); the header stores only their length in the entry's spare u16 and readers derive addresses in table order, so header format 1 and old tools still work. Host tools find mod RAM via `radio.py mods` / `mods.map`, never hard-coded.
+- Mod area: header `D878MODS` at 0x080E7800, code from 0x080E7C00; RAM slices from 0x20015720 (~10 KB total; `tnc`+`ais`+`scope`+`fastscan` leave ~1.3 KB). Boot-RAM slices (`RAM_BOOT`, 1632 B pool, zeroed every boot, use only after boot: scope's 1152 B task stack + fastscan's 312 B cache); the header stores only their length in the entry's spare u16 and readers derive addresses in table order, so header format 1 and old tools still work. Host tools find mod RAM via `radio.py mods` / `mods.map`, never hard-coded.
 - Toolchain: clang 14 `thumbv7em-none-eabi` soft-float `-Os`, one object linked by `elflink.py` (no writable sections). Firmware symbols resolve from `annotations/` via `fw.h`: **naming in Ghidra is what makes a function usable from a mod.**
 - Hooks: keystone asm, exactly len(orig) bytes, must match stock and not overlap baseline/other mods. Same site = either/or unless chainable (`next` + `stock`; the site branches to the last mod on the command line).
 - `test()` runs under unicorn (`modemu.py`). Emulation counts instructions, not flash wait states: time hot paths on hardware.

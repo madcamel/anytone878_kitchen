@@ -57,9 +57,10 @@ _Static_assert(SCOPE_ID <= 0x22 && SCOPE_ID != 0x13 && SCOPE_ID != 0x21, "screen
 #define ROWS       64            /* waterfall height in pixels */
 #define WF_ROWS    32            /* history rows, drawn 2 px tall */
 #define WF_BYTES   (WF_ROWS * COLS / 2)   /* one 4-bit level per column, at every speed */
-#define STACK_W    384           /* scan task, 1.5 KB in the boot-RAM slice (mod.py RAM_BOOT): the STOP path
+#define STACK_W    288           /* scan task, 1152 B in the boot-RAM slice (mod.py RAM_BOOT): the STOP path
                                     runs stock chan_apply here (static worst case ~800 bytes plus exception
-                                    frames). Zeroed at boot, painted at task creation. */
+                                    frames; measured high-water 328 B, hwtest.py). Zeroed at boot, painted at
+                                    task creation. */
 #define WF_Y       48
 #define SP_Y       16
 #define SP_H       28            /* spectrum y 16..43, separator line y 45 */

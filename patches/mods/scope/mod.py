@@ -8,7 +8,7 @@ from unicorn.arm_const import UC_ARM_REG_SP
 NAME = "scope"
 VERSION = 1
 RAM = 2840                        # struct state (2560 B waterfall history, floor ring)
-RAM_BOOT = 1536                   # scan task stack (dead AppTaskStart stack, free after boot)
+RAM_BOOT = 1152                   # scan task stack (dead AppTaskStart stack, free after boot); hwtest high-water 328 B
 SOURCES = ["scope.c"]
 HOOKS = [
     dict(site=0x080124E2, orig="fef712fd", asm="bl {scope_key}",
@@ -170,7 +170,7 @@ def test(e, m, fw):
         cur = e.r8(S + O_CURSOR)
         assert abs(lo + (hi - lo) * (2 * cur + 1) // 320 - f) <= (hi - lo) // 160, "cursor not on the current frequency"
     assert len(log["task"]) == 1 and log["task"][0][2] == 15, "scan task created once at prio 15"
-    assert log["task"][0][1] == m["boot_ram"] + 383 * 4, "task stack top in the boot-RAM slice"
+    assert log["task"][0][1] == m["boot_ram"] + m["boot_len"] - 4, "task stack top in the boot-RAM slice"
 
     # speed keys: default x2 (80 measurements per row); Up faster, Down slower, clamped 0..3
     assert e.r8(S + O_SPEED) == 1

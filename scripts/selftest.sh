@@ -31,11 +31,11 @@ build "mods: baseline + capture" 84edf634835ba1380fcc2cc874fd10153c130768615358e
 	"$ROOT/out/D878UV_V4.00_base+capture/D878UV_V4.00_base+capture.bin" "$PY" "$ROOT/patches/modbuild.py" capture
 build "mods: baseline + aprs_rx" 1685f066c751b5d8bf9ee0e9c59a85890726560cb10944901d2b9d9f43a70aa6 \
 	"$ROOT/out/D878UV_V4.00_base+aprs_rx/D878UV_V4.00_base+aprs_rx.bin" "$PY" "$ROOT/patches/modbuild.py" aprs_rx
-build "mods: baseline + aprs_rx + scope" 1b5d81e6ffbce5eb284142b0412c43550f9fc26cb36f92783d70607c2d0d1ad8 \
+build "mods: baseline + aprs_rx + scope" 2eadf146ad565c25921fdb15c8e3059bcb71f79c7d566cd16377241013fa848b \
 	"$ROOT/out/D878UV_V4.00_base+aprs_rx+scope/D878UV_V4.00_base+aprs_rx+scope.bin" "$PY" "$ROOT/patches/modbuild.py" aprs_rx scope
 build "mods: baseline + ais" 70606a89af02ffad58531e75214f9276cf3bbe7fc6d5d56a7efb7bb6278894a0 \
 	"$ROOT/out/D878UV_V4.00_base+ais/D878UV_V4.00_base+ais.bin" "$PY" "$ROOT/patches/modbuild.py" ais
-build "mods: baseline + tnc + ais + scope (chained hooks)" e7e6b3275ea1e39a2daacad464671579c4a849529611a45a3369a7f928f039e4 \
+build "mods: baseline + tnc + ais + scope (chained hooks)" 0786343466795eff249614a6b3ffae4d7f9d23ebd94493bc3a0844ebf76a2731 \
 	"$ROOT/out/D878UV_V4.00_base+tnc+ais+scope/D878UV_V4.00_base+tnc+ais+scope.bin" "$PY" "$ROOT/patches/modbuild.py" tnc ais scope
 check "selfflash: flasher emulated (USB + flash controller models, both bank1 page sizes)" \
 	"$PY" "$ROOT/tools/selfflash.py" selftest
