@@ -270,6 +270,7 @@
 0801500a key_pf_sms
 08015b72 bitmap_bit_test
 08015b92 bitmap_bit_set
+08015f96 zone_pos_skip_empty
 08016024 scan_idx_next_valid
 080160d8 chan_change_ui_post
 08016112 chan_apply
@@ -282,6 +283,7 @@
 08016d9a vfo_step
 080173a4 chanset_vis_to_field
 0801768a chanset_build_options
+080182dc zone_switch_apply
 0801881a key_pf_vfo_mr
 0801898c chan_is_analog_25k
 08018ab6 chanset_commit
@@ -311,6 +313,7 @@
 080212a4 nand_blk_active_set
 080212b6 nand_ab_resync
 0802139a nand_ab_sync_all
+0802154c zone_chans_load
 0802234a nand_save_rec_split
 0802236a chan_rec_read_span
 0802238a vfo_factory_defaults
@@ -322,6 +325,7 @@
 08023882 chan_rec_save_current
 0802396c zone_name_read
 08024ea6 crypto_area_init_defaults
+08025dc6 zone_pos_saved
 08026594 keyfn_predicting_fixup
 08026668 settings_sanitize
 08026f76 settings_save_nand
@@ -527,6 +531,7 @@
 08063660 scan_idx_is_priority
 08063722 scan_rec_load
 08063790 scan_step_nop
+080639c2 scan_ptt_revert
 08063a76 scan_dwell_reset
 08063acc scan_idx_step
 08063b42 scan_prio_mode

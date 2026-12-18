@@ -251,3 +251,6 @@
 20008A55 scan_prio_sel          u8     # scan list priority: 0 off, 1 prio ch 1, 2 prio ch 2, 3 both
 20008A56 scan_prio_ch1          u16    # 0xFFFF none, 0 = selected channel, else channel + 1
 20008A58 scan_prio_ch2          u16    # same, priority channel 2
+200003A5 zone_pos_a             u8     # side A zone position (zone_chans_a index); chan_rec_save_current saves to zone_chans_a[it]; scan_rec_load sets it to scan_sel_pos for the 0x32 slot
+200003A6 zone_pos_b             u8     # side B zone position
+20008A62 scan_revert            u8     # active scan list Revert Channel (header +0xE): 0 Selected, 1 Sel+TalkBack, 2/3 Prio1/2, 4 Last Called, 5 Last Used, 6/7 Prio+TalkBack; read by ptt_press/scan_ptt_revert
