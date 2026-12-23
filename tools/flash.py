@@ -75,19 +75,23 @@ def find_files(arg):
     return img, boot
 
 
-def probe(r):
-    """-> 'flasher' | 'app' (debug channel) | ('boot', ident) | None (an app without our debug channel)."""
-    r.s.reset_input_buffer()
-    r.s.write(bytes([0xD0, 0x64, 4, 0]) + struct.pack("<I", SF.APP))
-    r.s.flush()
-    r.s.timeout = 1.0
-    a = r.s.read(12)
-    time.sleep(0.05)
-    r.s.reset_input_buffer()
-    if a[:3] == b"SF?":
-        return "flasher"
-    if len(a) >= 9 and a[0] == 0xD0 and a[1] == 4:
-        return "app"
+def probe(r, tries=3):
+    """-> 'flasher' | 'app' (debug channel) | ('boot', ident) | None (an app without our debug channel).
+    The debug peek is tried several times: on macOS a single reply can go missing, and a missed answer
+    must not send a radio that runs our app into bootloader mode."""
+    for _ in range(tries):
+        r.s.reset_input_buffer()
+        r.s.write(bytes([0xD0, 0x64, 4, 0]) + struct.pack("<I", SF.APP))
+        r.s.flush()
+        r.s.timeout = 1.0
+        a = r.s.read(12)
+        time.sleep(0.05)
+        r.s.reset_input_buffer()
+        if a[:3] == b"SF?":
+            return "flasher"
+        if len(a) >= 9 and a[0] == 0xD0 and a[1] == 4:
+            return "app"
+        time.sleep(0.5)
     ident = r.boot_handshake()
     return ("boot", ident) if ident else None
 
@@ -178,6 +182,12 @@ def main():
     if not (live_ok and SF.image_has_selfflash(img)) and not args.no_selfflash_ok:
         raise SystemExit("IMAGE lacks the debug channel or the selfflash mod (patches/modbuild.py ... selfflash): "
                          "after this flash only bootloader mode works. Pass --no-selfflash-ok if intended.")
+    if sys.platform == "darwin":
+        import subprocess
+        if subprocess.run(["pgrep", "-f", "vmware-vmx|VMware Fusion|Parallels|VirtualBox"],
+                          capture_output=True).returncode == 0:
+            print("warning: a virtual machine app is running; it can grab the radio when it reconnects "
+                  "after the flash. Quit it (or set its USB to stay on the Mac) for a clean run.")
     try:
         r = Radio()
         how = probe(r)
@@ -188,6 +198,11 @@ def main():
     if boot is None:
         raise SystemExit("self-flash isn't available on the running image and %s has no .CDD/.CDI/.spi next "
                          "to it for bootloader mode" % args.image)
+    if sys.platform == "darwin" and not args.boot:
+        raise SystemExit("stopping before bootloader mode: on macOS the bootloader upload drops out a few % in "
+                         "and leaves a half-written app. A radio running a selfflash build may just have missed "
+                         "the probe: check with tools/radio.py mods, power-cycle and rerun. Otherwise flash the "
+                         "build's .spi with AnyTone's updater on Windows (or pass --boot to try anyway).")
     if isinstance(how, tuple):
         return bootflash(r, img, boot, how[1], args)
     if args.boot:

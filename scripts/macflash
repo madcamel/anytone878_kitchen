@@ -1,0 +1,23 @@
+#!/bin/sh
+# One command for macOS (works on Linux too): build the listed mods (+ selfflash), wake the radio's
+# debug link, self-flash, verify.   scripts/macflash tnc ais scope knobmenu
+# Needs a radio already running a selfflash build (first flash: AnyTone's updater with the build's .spi).
+set -e
+cd "$(dirname "$0")/.."
+PY=.venv/bin/python
+[ $# -gt 0 ] || { echo "usage: scripts/macflash MOD [MOD ...]   (selfflash is added for you)"; exit 2; }
+mods=""
+for m in "$@"; do [ "$m" = selfflash ] || mods="$mods $m"; done
+mods="${mods# } selfflash"
+$PY patches/modbuild.py $mods
+build="out/D878UV_V4.00_base+$(echo $mods | tr ' ' '+')"
+[ -d "$build" ] || { echo "build directory $build not found"; exit 1; }
+echo "--- radio check"
+if ! $PY tools/radio.py mods; then
+	echo "The radio didn't answer. Power-cycle it (cable can stay in), wait for the normal screen, rerun."
+	exit 1
+fi
+echo "--- flashing $build"
+$PY tools/flash.py "$build"
+echo "--- installed now"
+$PY tools/radio.py mods
