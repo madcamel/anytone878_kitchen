@@ -1,0 +1,77 @@
+1e2a PRE cooperative scheduler: lowest set bit first; a task returning 0 is done, nonzero stays pending
+2d9c PRE FID 3F write: packet = addr16, value16; stores to any data address, no range check
+1416 PRE slicer: >2000h 01, >0 00, >-2000h 10, else 11
+0088 PRE Same debug monitor as the boot loader's dbg_monitor (f81c), with the port handshake inlined. Entered from vector 0010.
+e052 PRE CTCSS detector state machine (last arg = 16-word state): counts samples over 2/4/8 zero crossings against ctcss_period_table. State word 1: 0-2 qualify, 3 = detected, 4 = scan for any tone. Also run for the DCS turn-off tone.
+6d10 PRE Turns the last sync position (modem_rx_sync_correlate) into the next TX slot start, using dmr_tx_slot and FID 7A offset. Counts are in 24 kHz samples.
+73d0 PRE Kasami error trapping: corrects every 1-3 bit error (all 2047 patterns emulated, circular buffer modelled). Syndrome d1480, output d149a.
+69aa PRE (src, dst, kind) kind 1 = embedded LC 8x16 with 5-bit checksum, 2 = RC 2x16, 3 = short LC 4x17.
+8252 PRE Voice bursts A-F: collects embedded LC fragments, on the last one decodes, compares with the previous LC and reports a change.
+0f2c PRE Variant of carrier_state_update used when d2ac1 is set. Both send NEW_EVENT 0C / 0D.
+11f4 PRE 480 samples with a delay line and gain d3531 (FID 39 / 0800 default) into the d08f0/d0cb0 output buffers. Which codec output this is has not been checked.
+7330 PRE As audio_out_write_ch1, gain d3532, buffers d0ad0/d0e90, inverted by codec_select_raw b4 (the MOD invert bit).
+e9e2 PRE Tone phase accumulator, 28 bits per cycle; at end of TX jumps 120/180/240 degrees (reverse burst) when tail mode is set.
+5a96 PRE bits (one per word, MSB first) -> packed: r4 dst, r5 bits, r6 count, stack width 8 or 16. Last word left-justified. bits_unpack (5ad4) is the inverse
+803c PRE memmove, not memcpy: r4 src, r5 dst, r6 words (source first)
+6682 PRE r4 src, r5 dst: the opposite argument order from copy_words (7e74)
+6524 PRE r4 words, r5 bit count, r6 poly left-justified in 16 bits; init 0, 16 zero bits appended; unused bits of the last word must be 0. 1021 = CRC-CCITT, 2c80 = DMR CRC-9 (<<7), 0700 = CRC-8 (<<8)
+64bc PRE CRC across packet blocks: r4 data, r5 bits, r6 flags (bit 0 last block, bit 7 slot, selects state 4290/4294), stack 1 = CRC-16 1021, else CRC-32 04c11db7
+5b44 PRE out[i] = in[181*i mod 196], bits one per word
+6316 PRE BPTC(196,96): 99 bits in (3 reserved + 96), r5 out 196 bits: R3, 9 rows Hamming 15,11 + 4 parity rows Hamming 13,9
+dee4 PRE second-order allpass (b + a/z + 1/z2)/(1 + a/z + b/z2): r4 state (2 longs), stack a, b (Q30), x
+df1c PRE first-order allpass (k - 1/z)/(1 - k/z): r4 state (1 long), stack k (Q30), x
+dfbc PRE 5th-order elliptic low-pass as a pair of allpass branches: r4 coefs (5 longs, Q30), r5 state, stack x; output clamped to 24 bits. Response computed from the tables at 8 kHz: ~60 dB stopband (40 dB at the edge for 5fac)
+df42 PRE 7th-order elliptic high-pass, two allpass branches (7 longs, Q30). Table 6044: passes above 250 Hz, -50 dB or better at 50 and 150 Hz, so it strips subaudio
+7906 PRE biquad, direct form II: r4 coefs (a1 a2 b0 b1 b2), r5 state (2 longs), stack x
+7f26 PRE bit-banged on f808 (bit 0 SCL, bit 1 SDA, bit 9 = release SDA for the ACK); returns 1 on NAK
+6e91 PRE not a function: the register-restore tail of isr_audio_sample
+3c93 PRE not a function: a shared epilogue
+d72e PRE r4 = tone in 0.1 Hz, r5 = out {period, margin, min, max}. period = 12000/f samples; min/max are around 192000/f
+de34 PRE 2nd-order resonator tuned per tone (row of ctcss_filter_coefs)
+d202 PRE one DCS TX sample through two biquads; at end of TX sends the 134.4 Hz turn-off tone instead
+d6fa PRE detector thresholds; fid3d_ctc_param overwrites them
+cd80 PRE DCS receiver, one call per sample at 12 kHz (bit = 89.25 samples, 134.4 bit/s). Keeps four 23-bit rings sampled at 4 phases and uses the phase that agrees best with its neighbour. Searching: check or Golay-correct the word, match it in any rotation, and require two hits to lock. Locked: compare with the locked word, correct errors, unlock after 3 misses or 5 low-level checks
+d442 PRE r4 = 1-based code index, r5 = out 23 words: 9 code bits LSB first, 0 0 1, 11 Golay parity bits
+d3f0 PRE returns +1 / -1 for the current bit; bit length alternates 179/178 samples at 24 kHz, exactly 134.4 bit/s
+d4ba PRE scan mode: tries all 23 rotations, looks for the fixed bits 100 and then the 9 code bits in the table; returns the 1-based index, 0 = none
+d534 PRE r4 = received word, r5 = code index; compares with dcs_rx_expected_word in all 23 rotations, returns the index on a match
+d484 PRE r4, r5 = 23-word bit arrays; returns how many bits agree
+d494 PRE returns 0 if the 11 parity bits match, 1 if not
+cd50 PRE first detection only: unmutes and reports the DCS code (FID 26 / 30)
+331a PRE First sync of a call: turns modem_sync_state into the slot flags (1,3 = BS; 2,4 = MS; 5,7 / 6,8 = TDMA direct slot 1 / 2; 9 = RC).
+35c2 PRE The CACH slot number disagreed too often: flips dmr_rx_slot_number, asks for a new TX slot clock and clears both slots' reported types.
+36fe PRE CACH of one burst (r4 = slot buffer). Only for base station sync. After 4 fragments the short LC is decoded and reported.
+37ec PRE End of a received call: requests the end task, stops the RX slot gate and resets the voice state.
+8200 PRE Data burst: slot type, colour code, then dmr_rx_data_decode; result in dmr_rx_data_bad.
+4674 PRE Builds the 5 EMB words for a superframe: colour code + LCSS (first, middle, last, single) + QR(16,7) parity.
+5b78 PRE 9 LC bytes + RS(12,9) parity, parity XORed with 96h (header) or 99h (terminator), then BPTC(196,96).
+6356 PRE r4 = 15 bit words. Returns the position of a single wrong bit, -2 if none. The other hamming*_locate routines work the same way.
+63a6 PRE Column version: r4 = first bit, bits are 15 words apart.
+1fe0 PRE Loads the overlay for type r4 and starts its decoder; returns 0 = OK, 1 = not loaded.
+2030 PRE Loads the overlay for type r4 and starts its encoder; returns 0 = OK, 1 = not loaded.
+2718 PRE Every 16th frame overwrites one bit of the 9-byte voice frame with the next bit of chip_id ^ C6B8E294h (bit 3 of byte 0 for type 1, bit 0 of byte 6 for the others).
+2754 PRE Looks for our own voice ID pattern at any of 16 frame phases. Once found, and 1500 frames (30 s) after the decoder started, bytes 1 and 2 of every frame are inverted before decoding. Frames from another chip_id pass unchanged. Skipped while d33ab is set (transmitting).
+5a0c PRE Clears the slot clock taken from received sync. slot_clock_tx_reset clears the transmit copy.
+5a3e PRE Both gates off, all gate lengths back to 30 ms.
+0b32 PRE No caller found. Toggles bit 3 of d18fb every 50 calls (once a second at 20 ms).
+095a PRE Called at the start of each 20 ms frame. Clears the task timestamps; sets d016a when the last frame took 110-112 ticks and clears it near 200, probably a clock-speed check.
+0ca2 PRE Swaps one 9-byte voice frame with the delay ring: stores the new one, returns the one voice_delay ago. 9 bytes = 4.5 words, hence the odd/even handling.
+4ef2 PRE Carrier just opened: clears the receive state for the active mode (digital: burst, modem and slot gates; analog: subaudio, MSK).
+4f8a PRE Carrier closed: clears both carrier flags and, in mixed mode, returns to the configured process mode.
+70f4 PRE XOR over 49 words, one voice bit each. No caller found. 7116 is the receive version.
+7d18 PRE 4FSK symbol timing error from the last demodulator outputs: early minus late, on signs when r4 < 8, on values otherwise.
+7d6c PRE Adds the timing error times 12, 6 or 1.5 to the accumulator; the gain drops as r4 grows (< 8, < 14, more).
+7d94 PRE x minus x rounded to a multiple of 2.0 (16 fraction bits), so the result stays within +-1.0.
+8378 PRE Placeholder in main: only reports done. The vocoder overlay replaces 8350 and up.
+de00 PRE First-order filter: r6 = 1 pre-emphasis (transmit), otherwise de-emphasis.
+e3be PRE Transmit compander: every compander_interval samples the gain becomes tx_ref_sqrt / isqrt(level), limited to 4000h.
+e40c PRE Receive expander: gain = level * 128 / rx_ref, limited to 4000h.
+e630 PRE 80 ms delay line for transmit audio. While d5d86 is set it also blanks the microphone buffers.
+e670 PRE Sends event 10h once per carrier, when the analog squelch level has been good for 2880 readings in a row.
+eaae PRE Voice inversion scrambler: multiplies by a 3000-3400 Hz carrier, then a filter keeps one sideband. Same routine both ways.
+f380 PRE No caller found in main. Returns the next MSK bit as +1 / -1, 0 when idle.
+1e94 PRE Called only by chip_lowpwr_set: writes r0 to control register %c23, then loads a loop count of 127. Which clock or power setting that is has not been checked.
+2658 PRE license_check wrapper: runs license_read_flash + license_decrypt, returns license_word bit 6 (the master activated flag; stored in chip_activated).
+2b4a PRE VOCODER_SEL. The high 16 bits of license_word are a per-type permission bitmap: type 1 needs bit 26, type 3 a byte at bits 24-31, and AMBE+2 (the usual DMR voice) needs bits 23 and 28 (0x10800000); a type whose bit is clear returns error 0D. See also fid79 (bit 12 = IQ-RX) and fid78/carrier_open_reset (bit 14 = analog call).
+2aaa PRE r4 dst, r5 src, r6 even word count, stack flag: 0 = code memory (sets %c15 bit 4 around the stores), else data
+257e PRE Boot licence check. Builds chip_id from the plaintext flash bytes (chip_id_flash), then decrypts the flash licence blob (license_blob_enc) through fb9c and unpacks the feature word (license_word), a signed copy of the ID (license_id_signed), the customer id and two licence numbers. Loads the licensed vocoder data (d3155/d3169/d3171) only when license_id_signed == chip_id and both license_valid flags are set.

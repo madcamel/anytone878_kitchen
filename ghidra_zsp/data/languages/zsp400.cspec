@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Calling convention read from the SCT3258 code: args r4 r5 r6 then stack [sp+1..], result r4 (r4:r5 for
+     32 bits); r0-r3 r7-r11 r14 r15 are saved by the callee; r13 is the ldx/stx index scratch; r12 = sp. -->
+<compiler_spec>
+  <data_organization>
+    <absolute_max_alignment value="2"/>
+    <machine_alignment value="2"/>
+    <default_alignment value="2"/>
+    <default_pointer_alignment value="2"/>
+    <pointer_size value="2"/>
+    <char_size value="2"/>
+    <short_size value="2"/>
+    <integer_size value="2"/>
+    <long_size value="4"/>
+    <size_alignment_map>
+      <entry size="1" alignment="1"/>
+      <entry size="2" alignment="2"/>
+      <entry size="4" alignment="2"/>
+    </size_alignment_map>
+  </data_organization>
+  <global>
+    <range space="ram"/>
+    <range space="data"/>
+  </global>
+  <stackpointer register="r12" space="data" growth="negative"/>
+  <default_proto>
+    <prototype name="default" extrapop="0" stackshift="0">
+      <input>
+        <pentry minsize="1" maxsize="2"><register name="r4"/></pentry>
+        <pentry minsize="1" maxsize="2"><register name="r5"/></pentry>
+        <pentry minsize="1" maxsize="2"><register name="r6"/></pentry>
+        <pentry minsize="1" maxsize="500" align="2"><addr offset="2" space="stack"/></pentry>
+      </input>
+      <output>
+        <pentry minsize="1" maxsize="2"><register name="r4"/></pentry>
+        <pentry minsize="3" maxsize="4"><register name="r5r4"/></pentry>
+      </output>
+      <unaffected>
+        <register name="r0"/><register name="r1"/><register name="r2"/><register name="r3"/>
+        <register name="r7"/><register name="r8"/><register name="r9"/><register name="r10"/>
+        <register name="r11"/><register name="r12"/><register name="r14"/><register name="r15"/>
+      </unaffected>
+      <killedbycall>
+        <register name="r4"/><register name="r5"/><register name="r6"/><register name="r13"/>
+      </killedbycall>
+    </prototype>
+  </default_proto>
+</compiler_spec>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<language_definitions>
+  <language processor="ZSP400" endian="little" size="16" variant="default" version="1.0"
+            slafile="zsp400.sla" processorspec="zsp400.pspec" id="ZSP400:LE:16:default">
+    <description>ZSP400 (G1) 16-bit DSP</description>
+    <compiler name="default" spec="zsp400.cspec" id="default"/>
+  </language>
+</language_definitions>

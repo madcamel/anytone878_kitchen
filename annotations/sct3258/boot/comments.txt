@@ -1,0 +1,11 @@
+f800 PRE Reset entry. The only plaintext part of the loader (f800-f81b): XORs f81c-fbff with 04F2 in place, sets the stack to 7B7F, jumps to boot_record_pump.
+f81c PRE On-chip debug monitor over the debug port (data %c31, second word %tpc, handshake %smode b0/b1). Sends all registers, then serves commands: top nibble 4 = read block, 8 = write block (count in the low 12 bits, address in %c31), A = misc, 0 = spin, anything else = restore registers and reti. Nothing in the loader calls it.
+f924 PRE Falls through into dbg_exchange_wait; it is called through r0 by dbg_monitor.
+f938 PRE One SPI byte: *spi_tx_ptr++ to mmio f900, mmio f901 to *spi_rx_ptr++; releases chip select on the last byte.
+f990 PRE f990-f996: bare returns with no caller found.
+fa00 PRE Picks a source through 4 function pointers: r7 open, r14 read_words(n, dst), r2 close, r3 send_ready. flash_src_* first; hpi_src_* if the first flash word is not 4353.
+fb1c PRE (dst, src, count, is_data on the stack). Copies word PAIRS: an odd count loses its last word, so records must have an even length.
+fb32 PRE Reverse of rec_store_chunk: loads from code or data space into a buffer. Same pair-copy limit.
+fc2c PRE Key words 6872 5070 5072 2808 (r4 = 1, the only caller) or 6236 3966 5033 3388.
+fe9e PRE One DES block (dst, src, subkeys). Direction depends only on the subkey order passed in.
+ff56 PRE No caller found: the loader only decrypts.

@@ -26,3 +26,6 @@ __pycache__/
 *.pyc
 /.mcp.json
 .claude/settings.local.json
+
+# Compiled SLEIGH (scripts/sct bootstrap regenerates it from the .slaspec)
+/ghidra_zsp/data/languages/*.sla

@@ -1,0 +1,330 @@
+# --- unsorted (tools/glob.py)
+2725 tasks_pending_hi       -      # bit n: run task_table[n]; set by the audio ISR every 480 samples
+2726 tasks_pending_lo       -      # bit n: run task_table[16+n], only when no high task is pending
+3022 task_table             -      # 32 code addresses, called by sched_run_one_task
+2196 host_events            -      # bits 0-3 polled by poll_host_events; set by the host-port ISRs
+3527 audio_sample_count     -      # 0..479: 480 codec samples at 24 kHz = one 20 ms task frame
+2F79 modem_rx_prefilter     -      # 10-tap lowpass, 24 kHz, applied before the RRC
+2F83 modem_rrc_taps         -      # 51 taps, root raised cosine alpha 0.2, 5 samples/symbol at 24 kHz; shared by RX and TX
+2FB6 modem_tone_1k          -      # 24-point 1 kHz sine, WORK_MODE debug 1
+2F6B modem_tx_interp_taps   -      # 12-tap x2 interpolator used at 2400 symbols/s
+2E7D modem_sync_rc          -      # RC sync signs, 5 bits per symbol, LSB first
+2E85 modem_sync_ms_bs       -      # MS then BS sync signs, 120 bits each (5 per symbol, LSB first)
+2E94 modem_sync_ts1_ts2     -      # TS1 then TS2 direct sync signs, 120 bits each
+31BA dmr_sync_words         -      # 9 x 48 bit: MSd MSv BSd BSv TS1d TS1v TS2d TS2v RC
+3830 modem_baud_4800        -      # 1 = 4800 symbols/s (5 samples), 0 = 2400 (10); FID 2B bit 0
+2CA0 modem_rx_fifo          -      # 72-word ring: low byte = 4 dibits, first symbol in the top bits, high bits = slot flags
+2C9A modem_rx_fifo_wr       -      # write pointer into modem_rx_fifo
+2C9E modem_rx_fifo_count    -      # bytes waiting
+2C9F modem_rx_fifo_rd       -      # read index
+2418 modem_tx_fifo          -      # 108-word ring: low byte = 4 dibits, 1000h = send zeros, 8000h = slot
+248A modem_tx_fifo_count    -      # bytes waiting
+4071 modem_sync_state       -      # 0 = no sync yet (symbol loop held in reset), 1..9 = sync type
+4072 modem_rx_gain          -      # slicer AGC, set from the sync amplitude
+4073 modem_rx_dc            -      # DC (frequency) offset, set from the sync
+24FF modem_rx_symbol        -      # last strobe; slicer thresholds are 0 and +-2000h
+2A99 modem_tx_gain          -      # deviation, FID 2C
+0000 ambe_tx_frame          -      # 9 words, 1 byte each: 72-bit channel frame from the encoder
+0009 ambe_rx_frame          -      # 9 words, 1 byte each: 72-bit channel frame for the decoder
+0012 pcm8k_mic              -      # 160 samples, 8 kHz, encoder input
+00B4 pcm8k_spk              -      # 160 samples, 8 kHz, decoder output
+1C58 process_mode           -      # PROCESS_MODE(0x1A) value: 2 L2,3 easy,0x80 analog
+3154 vocoder_active         -      # active vocoder type, set by VOCODER_SEL(0x10)
+3153 vocoder_loaded         -      # overlay type currently resident in code RAM
+4024 vocoder_io_set         -      # VOCODER_IO_SET(0x3E) byte; b3=dec-in from MCU
+219F cur_fid                -      # FID currently being parsed/dispatched
+3DA2 license_word           -      # DES-decrypted feature word; VOCODER_SEL gates on bits
+1072 work_mode              -      # WORK_MODE(0x18) op mode 0idle/1rx/2tx/3duplex
+1073 work_debug             -      # WORK_MODE debug nibble
+1074 audio_loop             -      # WORK_MODE audio-loop nibble
+1075 modem_loop             -      # WORK_MODE modem-loop nibble
+3E17 modem_loop_en          -      # WORK_MODE mode bit5
+3E1A twopoint_mod_off       -      # WORK_MODE mode bit7
+5486 dec_ctx                -      # decoder context: +1f4 params of 2nd subframe, +236 last synthesized params, +2ba quantizer memory (params struct; +42 = gain log2 Q11), +300 FEC status, +31a unvoiced state, +3c6 rate_alloc_2450 table, +3d3 flags
+5876 dec_fec_state          -      # FEC decoder state/result: +1a n=72, +1b k=49, +1d soft bit width; +18 error count, +19 status
+1858 field_gate             -      # per FID: bit0 blocks write, bit1 blocks read (ACK 0x0E). Set by 2adc for FIDs 05 06 26 39 3c 3d 42
+2192 chip_activated         -      # license_check result at boot; 0 = every field but 0x38 answered 17 0C
+217E field_extra_len        -      # variable-length fields: extra bytes consumed beyond the descriptor length
+2191 codec_i2c_addr         -      # FID 2E; FID 2D sets 30/34/20
+4025 report_field_mask      -      # FID 1D; written, never read in this firmware
+3FE4 sync_miss_limit        -      # FID 2F, default 3
+4016 ber_window_s           -      # FID 1E request, 0 = all
+0165 scrambler_type         -      # FID 2A: 0 off, 4 = 16-bit, 90h = stored but no user found
+3528 digi_mic_gain          -      # FID 68 Q11
+33B7 digi_speaker_gain      -      # FID 69 Q11
+2591 demod_gain_set         -      # FID 1C, 0 = auto; gain in use is read back from d2592
+4021 chan_d_opts            -      # FID 01 FF xx: b0 = 12-byte frames (9 + 3 flag bytes), b1 = 3 frames per packet
+4022 chan_d_frames          -      # frames per CHAN_D packet, 4 (default) or 3
+3174 codec_select_raw       -      # FID 2D byte: b4 inverts MOD output, b5 inverts speaker output, b3:0 codec type
+31D7 dmr_tx_rc_pending      -      # 1 = the queued burst is a standalone reverse-channel burst (43 prop 20h)
+3FAD dmr_tx_rc_payload      -      # 11-bit RC payload, left aligned
+3F98 dmr_tx_slot_type       -      # 2 words: CC<<12 | data type<<8, for the two queued data frames
+3F94 dmr_tx_slot            -      # FID 6F with bit7: 0 any, 1/2
+3F82 dmr_rx_slot            -      # FID 6F without bit7: 0 any, 1/2, 3 both
+3F7E dmr_rx_report_mask     -      # CALL_OPTION o3 & BFh: repeat-report bits: 0 LC hdr, 1 term, 2 CSBK, 3 idle, 4 SLC, 5 bad-CRC frames, 7 type 15
+219D spk_mute               -      # 1 = decoded audio muted
+3F85 dmr_tx_ending          -      # set when a terminator (type 2) is queued
+2382 dmr_tx_frame_buf       -      # 2 x 32h words: prop, len, payload bytes
+2C0B squelch_closed         -      # 1 = noise: task2_decode zeroes the analog audio
+2C14 carrier_analog         -      # analog squelch open
+2C20 carrier_digital        -      # digital squelch open
+2C1D squelch_open_delay     -      # consecutive good measurements before opening; FID 6C
+2C22 squelch_inband_level   -      # smoothed, updated by squelch_measure_noise
+2C28 squelch_noise_level    -      # smoothed out-of-band energy
+2C2A squelch_noise_level_fast -      # same, faster smoothing
+42AA squelch_dc_offset      -      # smoothed discriminator DC; digital carrier needs it within +-1000h
+5E14 ctcss_period_table     -      # 52 x {period, margin, min, max}; min/max in 1/192000 s: 63.0-254.5 Hz, last = 134.4 Hz (DCS turn-off)
+5DE8 ctcss_code_map         -      # host tone code 1..38 -> table index + 1
+5DB3 ctcss_code_unmap       -      # table index + 1 -> host tone code, 0 = not a standard tone
+5CB0 dcs_codes_std          -      # 83 codes + 1 custom slot
+5D04 dcs_codes_ext          -      # 107 codes + 1 custom slot; used when FID 26 byte 0 b6 is set
+149A golay_out              -      # 23 words, one bit each, corrected word
+14B2 subaudio_custom_value  -      # sent with FID 26 code FF: CTCSS tone in 0.1 Hz, or DCS code
+219A subaudio_flags         -      # FID 26 byte 0: b7 DCS, b6 code indexes the 51-tone/107-code table directly, b5 invert, b4 scan for any CTCSS tone, b2:1 tail mode, b0 set while detected
+61AC subaudio_code          -      # FID 26 byte 1
+628B ctcss_tail_mode        -      # RX copy of FID 26 b2:1
+628C ctcss_rx_code          -      # FID 26 byte 1; FF = custom
+628D ctcss_rx_index         -      # row in ctcss_period_table; 34h custom, 40h scan for any tone
+628E ctcss_direct_index     -      # FID 26 b6: code is table index + 1, no host code mapping
+6246 ctcss_rx_enabled       -      # 0 when DCS is selected or the code is invalid
+628F ctcss_rx_level_open    -      # FID 3D: minimum filtered level to accept a tone (default 900)
+6290 ctcss_rx_level_close   -      # FID 3D: tone lost below this (default 600)
+6291 ctcss_rx_lost_period_count -      # FID 3D: wrong-period windows before loss (default 6)
+6292 ctcss_rx_lost_level_count -      # FID 3D: low-level windows before loss (default 4)
+6293 ctcss_rx_good_period_count -      # FID 3D: good windows needed must exceed this (default 2)
+6294 ctcss_rx_good_level_count -      # FID 3D: good-level windows needed (default 1)
+6297 ctcss_det_state        -      # 16 words, detector for the wanted tone (or scan)
+62A7 ctcss_tail_det_state   -      # 16 words, detector for the FID 3D tail tone (default 55 Hz)
+62CC ctcss_reported_code    -      # last code sent to the host
+62DE ctcss_reported         -      # 1 = already reported to the host
+62E0 ctcss_tail_tone        -      # FID 3D tail tone in 0.1 Hz, 0 = default
+5D7F ctcss_tail_tone_mode   -      # FID 3D: nonzero = use the tail tone
+5EE4 ctcss_period_custom    -      # ctcss_period_table row 34h, built from subaudio_custom_value
+5EE8 ctcss_period_tail      -      # ctcss_period_table row 35h, 55 Hz by default
+5EEC ctcss_window_alt       -      # {min, max} x 27, copied over ctcss_period_table when FID 3D sets its table bit
+5F22 ctcss_filter_coefs     -      # {gain, tuning} per period-table row, for ctcss_tone_filter_step
+5FB6 ctcss_phase_inc_table  -      # 32-bit phase step per row at 24 kHz, 2^28 = one cycle; exact standard tones, row 33h 134.4 Hz, row 35h 55 Hz
+1AA5 ctcss_tx_index         -      # row being generated
+1AAA ctcss_tail55_request   -      # makes analog_tx_process switch to row 35h (55 Hz tail)
+62DF ctcss_tail55_active    -
+61A0 ctcss_tx_phase_jump    -      # 1 = apply the reverse-burst phase jump at the next suitable phase
+61A2 ctcss_tx_phase         -      # 28-bit phase
+61AA ctcss_tx_enabled       -
+61AB ctcss_tx_tail_mode     -      # 1/2/3 = 120/180/240 degree reverse burst
+61AD ctcss_tx_level         -      # deviation, from FID 3C (default 1000h)
+2198 dcs_rx_enabled         -
+2199 dcs_tx_enabled         -
+6090 dcs_rx_state           -      # 2 searching, 3 locked
+6091 dcs_rx_bit_len         -      # 89 or 90 samples at 12 kHz
+6092 dcs_rx_bit_sample      -      # sample number within the bit, from 1
+6093 dcs_rx_word            -      # 23 bits, word from the best sampling phase
+60AA dcs_rx_miss_count      -
+60AC dcs_rx_locked_word     -      # 23 bits as received, i.e. in the locked rotation
+60C5 dcs_rx_expected_word   -      # codeword of the wanted code, one bit per word
+60DC dcs_tx_word            -      # codeword being sent, one bit per word
+60F3 dcs_rx_best_match      -      # highest of dcs_rx_match_counts
+60F4 dcs_rx_match_counts    -      # 4 phases, matching bits out of 23: neighbour phases when searching, dcs_rx_locked_word when locked
+60F8 dcs_rx_bits_phase1     -      # 23-bit ring, sampled at bit sample 1
+610F dcs_rx_bits_phase2     -      # same, sample 23
+6126 dcs_rx_bits_phase3     -      # same, sample 45
+613D dcs_rx_bits_phase4     -      # same, sample 67
+6154 dcs_rx_bit_cycle       -      # 1..8, bits 4 and 7 are 90 samples long
+6155 dcs_rx_word_alt        -      # 23 bits, word from the phase after the best one
+616C dcs_rx_best_phase      -      # 1..4
+616D dcs_rx_miss_limit      -      # misses allowed before unlocking (2)
+616E dcs_rx_no_good_phase   -      # 1 = best match count below 20
+616F dcs_rx_early_done      -      # 1 = first full word passed, early match no longer tried
+6171 dcs_rx_bit_index       -      # 0..22, position in the bit rings
+6172 dcs_rx_early_match     -      # partial-word match succeeded
+6173 dcs_rx_scan            -      # FID 26 b4: find any code in the table
+617E dcs_rx_code_index      -      # wanted code, 1-based; replaced by the code found in a scan
+617F dcs_rx_rebuild_word    -      # 1 = rebuild dcs_rx_expected_word
+6181 dcs_tx_code_index      -      # 1-based; 54h / 6Ch = custom slot
+6182 dcs_use_ext_table      -      # FID 26 b6
+6183 dcs_rx_early_enable    -      # from FID 3D: accept a partial word at the start of a call
+6185 dcs_tx_invert          -      # FID 26 b5
+6186 dcs_rx_polarity        -      # 0 normal, 1 inverted, 2 accept either (FID 26 b3)
+6187 dcs_rx_correct_errors  -      # always 1: Golay-correct words while locked
+6188 dcs_code_table_ptr     -
+618C dcs_rx_found_index     -      # code detected, 0 = none
+6198 dcs_tx_rebuild_word    -
+6199 dcs_tx_bit_sample      -
+619A dcs_tx_bit_index       -      # 0..22
+619B dcs_tx_bit_len         -      # 178 or 179 samples at 24 kHz
+619C dcs_tx_bit_cycle       -      # 1..7, bits 2, 4 and 6 are 178 samples long
+619E dcs_rx_audio_closed    -      # 1 = detection not yet reported; subaudio_open_audio clears it
+619F dcs_rx_early_extra_bits -      # 4 more bits for one easily confused code, else 0
+61AE dcs_tx_level           -      # deviation, from FID 3C (default 1000h)
+61B1 dcs_tx_code_valid      -
+6241 dcs_turnoff_enabled    -      # tail mode 2: use the 134.4 Hz turn-off tone
+6242 dcs_turnoff_detect     -      # 1 = run ctcss_rx_detect for the turn-off tone
+6243 dcs_rx_bits_since_try  -      # bits received since the last decode attempt
+6244 dcs_rx_confirm         -      # 0 no hit yet, 2 = one hit, needs a second
+6245 dcs_rx_scan_candidate  -      # code index awaiting confirmation
+62B9 dcs_tx_active          -      # stays 1 until the turn-off tone has been sent
+62BA dcs_turnoff_samples    -      # turn-off tone samples sent so far
+62BB dcs_turnoff_heard      -
+62BC dcs_rx_code_valid      -
+62CB dcs_rx_low_level_count -
+3FEC dmr_rx_flags_a         -      # slot buffer 1 RX flags: 2h LC known, 8h vocoder running, 10h BS sync, 20h MS, 80h slot number known, 400h/800h TDMA direct slot 1/2, 1000h terminator seen, 2000h RC
+31AE dmr_rx_flags_b         -      # same flags for slot buffer 2
+4028 dmr_rx_kind_a          -      # slot buffer 1: 1 = voice, 2 = data, 0 = none
+31B2 dmr_rx_kind_b          -      # same for slot buffer 2
+3F16 dmr_rx_voice_burst_a   -      # voice burst number in the superframe, 0 = A .. 5 = F
+31AA dmr_rx_voice_burst_b   -      # same for slot buffer 2
+401A dmr_rx_no_sync_a       -      # 1 = no sync matched in this burst
+31B0 dmr_rx_no_sync_b       -      # same for slot buffer 2
+4020 dmr_rx_sync_misses_a   -      # sync misses in a row, against sync_miss_limit
+31AC dmr_rx_sync_misses_b   -      # same for slot buffer 2
+31A8 dmr_rx_poll_step       -      # which piece of the burst pair comes next: 0, 1, 2
+31A4 dmr_rx_cur_buffer      -      # slot buffer being decoded, 1 or 2
+3EB5 dmr_rx_slot_number     -      # on-air slot number of the current burst, from the CACH
+3196 dmr_rx_voice_slot      -      # slot buffer whose voice is played, 1 or 2
+319E dmr_rx_voice_pending_a -      # voice frames waiting for the decoder
+319C dmr_rx_voice_pending_b -      # same for slot buffer 2
+3EE4 dmr_rx_burst_a         -      # burst bytes, slot buffer 1
+3EB6 dmr_rx_burst_b         -      # burst bytes, slot buffer 2
+3F14 dmr_rx_color_code_a    -      # last received colour code
+3EE3 dmr_rx_color_code_b    -      # same for slot buffer 2
+3A05 dmr_rx_color_mismatch  -      # bit 3: received colour code differs from dmr_tx_slot_type's
+3F95 dmr_rx_emb_raw         -      # 16 EMB bits as received
+3F93 dmr_rx_emb             -      # EMB after decoding
+3F91 dmr_rx_slot_type_raw   -      # 20 slot-type bits as received, 2 words
+3FAA dmr_rx_slot_type       -      # slot type after Golay decoding
+3F18 dmr_rx_data_type       -      # data type of the last data burst
+3F17 dmr_rx_slot_type_bad   -      # 1 = slot type did not decode
+3F1B dmr_rx_data_bad        -      # 1 = last data burst failed its check
+3FCD dmr_rx_info_bits       -      # 196 info bits of a data burst, packed
+3F79 dmr_rx_payload         -      # decoded payload of the last data burst
+3F9C dmr_rx_blocks_left     -      # data blocks still to come
+3F22 dmr_tx_blocks_left     -      # same for transmit, from the data header
+3F20 dmr_rx_cach_index      -      # CACH fragment number, 0..3
+3FDA dmr_rx_cach_fragments  -      # 4 x 17 short-LC bits
+3FB6 dmr_rx_tact_raw        -      # 7 TACT bits as received
+3F83 dmr_rx_tact            -      # TACT after decoding; b14 = slot number
+3F9D dmr_rx_emb_lc_raw_a    -      # 4 embedded LC fragments from bursts B..E
+3F0C dmr_rx_emb_lc_raw_b    -      # same for slot buffer 2
+3FB8 dmr_rx_emb_lc_a        -      # last good embedded LC, compared before reporting
+3EDA dmr_rx_emb_lc_b        -      # same for slot buffer 2
+3F86 dmr_rx_reported_a      -      # data type last reported to the MCU, FFh = none
+31A6 dmr_rx_reported_b      -      # same for slot buffer 2
+3F96 dmr_slot_fix_limit     -      # DMR_CALL_OPTION: bad CACH slot numbers in a row before the slot is renumbered
+3F84 dmr_tx_slot_type_index -      # which dmr_tx_slot_type word goes out next, 0/1
+2485 dmr_tx_data_index      -      # which queued data burst is encoded next, 0/1
+3FA5 dmr_tx_lc              -      # full LC to send
+3226 hamming13_9_syndromes  -      # syndrome -> bit position, -2 = no error
+3236 hamming15_11_syndromes -      # syndrome -> bit position, -2 = no error
+3246 rs12_9_parity_rows     -      # 3 x 9 GF(256) coefficients
+3261 hamming7_4_syndromes   -      # syndrome -> bit position
+3269 hamming17_12_syndromes -      # syndrome -> bit position, -2 = no error
+3289 hamming16_11_syndromes -      # syndrome -> bit position, -2 = no error
+3313 trellis34_dibits       -      # constellation point -> dibit pair
+3323 trellis34_points       -      # 8 states x 8 tribits -> constellation point
+408F gf256_exp              -      # built by gf256_tables_build, polynomial 11Dh
+418F gf256_log              -      # built by gf256_tables_build
+2ABE chip_id                -      # 32 bits, low word first; 109h without a license blob. Seeds the voice ID pattern
+0166 vocoder_encoder_type   -      # 1/3/4/6, 10h = none
+0167 vocoder_decoder_type   -      # same for receive
+0168 vocoder_next_type      -      # type to load at the next start
+0156 vocoder_encode_done    -      # 1 = encoder output frame ready
+0157 vocoder_decode_done    -      # 1 = decoder output ready
+15B2 voice_id_enable        -      # 1 after vocoder_state_defaults: insert and check the ID pattern
+3DC6 voice_id_check_value   -      # chip_id ^ C6B8E294h
+3E0C voice_id_insert_value  -      # chip_id ^ C6B8E294h
+3DC4 voice_id_insert_bitno  -      # next bit of the pattern, 0..31
+3DC5 voice_id_insert_frames -      # frame counter, one bit goes out every 16 frames
+3DC2 voice_id_found         -      # 1 = all 32 bits matched our own pattern
+3DC3 voice_id_check_frames  -      # frames since the decoder started
+3DC9 voice_id_check_phase   -      # which of the 16 frame phases is current
+3DEA voice_id_check_pos     -      # ring position 0..31
+3DCA voice_id_check_ring    -      # 32 words, bit n = frame phase n
+3DEB voice_id_check_bits    -      # expected pattern, one bit per word
+4084 slot_tx_active         -      # 1 = transmit queue started
+4058 slot_timing_known      -      # 1 = slot position known, the TX gate may open
+4079 slot_tx_offset         -      # DMR_OFFSET, samples at 24 kHz
+408C slot_gate_tx_count     -      # samples to the next TX gate change
+406B slot_gate_tx_on        -      # current TX gate phase
+4082 slot_gate_tx_on_len    -      # default 2D1h = 720 samples (30 ms) + 1; set by DMR_OFFSET
+4087 slot_gate_tx_off_len   -      # off time; on + off = 60 ms
+4081 slot_gate_rx_count     -      # samples to the next RX gate change
+4067 slot_gate_rx_phase     -      # current RX gate phase
+4063 slot_gate_rx_enable    -      # 1 = drive the pin from the RX phase
+4080 slot_gate_rx_len1      -      # length of RX phase 1
+4065 slot_gate_rx_len0      -      # length of RX phase 0
+4052 slot_gate_update       -      # 1 = the audio ISR rewrites the gate pin
+4069 slot_clock_copy_req    -      # 1 = take the RX slot clock over as the TX slot clock
+406A slot_clock_rx_valid    -      # set at sync
+407B slot_clock_tx_valid    -      # set when copied or started free-running
+408E slot_clock_rx_count    -      # 20 ms blocks into the 60 ms frame, 0..2
+4089 slot_clock_tx_count    -      # same for transmit
+1070 mic_frame              -      # pointer to the 480-sample transmit audio frame (0170 or 0530)
+1071 rx_frame               -      # pointer to the 480-sample receive audio frame (0350 or 0710)
+1077 audio_buffer_phase     -      # one bit per task, flipped every 20 ms: which half of each double buffer to use
+336C frame_ticks            -      # 100 us ticks in the current 20 ms frame; read as a timestamp by the tasks
+33AC frame_ticks_last       -      # length of the previous frame, normally about 200
+3538 frame_ticks_decode_max -      # latest finish time seen for the decode task
+14C3 carrier_state          -      # 0 = none, 1 = open, 2 = open with inverted polarity
+27C6 voice_delay            -      # voice delay in units of 40 ms (9 words = two 9-byte frames)
+33AA voice_delay_wr         -      # write pointer into voice_delay_ring
+33B0 voice_delay_rd         -      # read pointer
+33BA voice_delay_ring       -      # 168h words of encoded voice
+33A8 voice_delay_odd        -      # 1 = the frame starts in the high byte of a word
+24EA modem_tx_fifo_rd       -      # read pointer
+24EB modem_tx_fifo_wr       -      # write pointer
+24E8 modem_tx_bit_pos       -      # position inside the current byte
+24E9 modem_tx_byte          -      # byte being sent
+24EF msk_mode               -      # 1 = the modem runs MSK instead of 4FSK
+1AA4 msk_enabled            -      # ANALOG_FEATURE b2
+2C98 inversion_enabled      -      # analog voice inversion on
+2C99 inversion_carrier_index -      # row of inversion_carriers
+5D70 inversion_carriers     -      # 7 x 32 bit phase steps: 3000, 3100, 3200, 3290, 3300, 3388, 3400 Hz at 12 kHz
+1A00 quarter_sine           -      # 65 points, 16384 = 1.0
+14B3 analog_filter_bypass   -      # 1 = plain gain instead of the analog filters
+14B4 analog_emphasis_off    -      # 1 = no pre/de-emphasis
+62D0 compander_enabled      -
+62D4 compander_interval     -      # samples between gain updates
+62D6 compander_tx_count     -
+62D5 compander_rx_count     -
+62D7 compander_tx_gain      -
+62D8 compander_rx_gain      -
+62D9 compander_tx_level     -
+62DA compander_rx_level     -
+62D3 compander_tx_ref_sqrt  -      # isqrt(tx_ref) << 7
+62D2 compander_rx_ref       -
+62D1 compander_attack       -      # level tracker coefficient
+62DB compander_decay        -      # 1 - compander_attack
+62E1 analog_tx_delay_ring   -      # 780h samples = 80 ms at 24 kHz
+6A61 analog_tx_delay_ptr    -
+2C16 analog_signal_steady   -      # set after 2880 good squelch readings in a row
+2C17 analog_signal_count    -
+2C1E analog_signal_reported -      # event 10h already sent
+2C1C squelch_level          -      # smoothed noise level
+2AF2 squelch_level_sum      -      # running average, 10 fraction bits
+2AF0 squelch_level_shift    -      # averaging speed
+2AF4 squelch_level_scaled   -      # average scaled for reporting
+3FE5 audio_out_fraction     -      # row of audio_out_fraction_taps
+2DF7 audio_out_fraction_taps -      # 6-tap filters for quarter-sample delays
+31F8 audio_out_ch1_delay    -      # whole-sample delay
+31DE audio_out_ch2_delay    -      # whole-sample delay
+2FE6 modem_test_pattern     -      # 6 bytes from FS1 (field 4C)
+2C0A tone_gen_enabled       -      # local tone from field 1F
+3B20 tone_phase             -      # 28-bit phase of tone 1
+3B2A tone_phase2            -      # 28-bit phase of tone 2
+3B81 spi_flash_cmd          -      # 3 = read
+3B7B spi_flash_addr         -      # 3 words, one byte each, high first
+3C88 spi_flash_read_len     -      # bytes
+3C90 spi_flash_rx           -      # one byte per word, command and address echoes first
+3A06 spi_flash_left         -      # bytes still to transfer
+3D9F spi_flash_busy         -      # 1 = the SPI port belongs to the flash, audio ISRs stand aside
+256D modem_demod_history    -      # last 12 filter outputs, newest first
+2504 modem_timing_ref       -      # accumulated timing already corrected
+404B voice_scramble_blank   -      # 1 = send all-zero voice bits
+3E0E voice_scramble_cfg     -      # field 2A
+3DC0 license_id_signed      -      # decrypted copy of the chip ID from the licence blob; the vocoder licence loads only if this equals chip_id
+3DA4 license_customer_id    -      # 6-BCD Customer ID (the radio maker), returned by wired field 0x33 Q_CID_SN; not transmitted
+3DBE license_number_1       -      # 4-byte BCD, field 0x35 first number (seen 1705)
+3DA0 license_number_2       -      # 4-byte BCD, field 0x35 second number (seen 1705)
+3C99 license_valid_a        -      # read-only; both this and license_valid_b must be set for the signed-ID match to load the vocoder licence
+3C9A license_valid_b        -      # see license_valid_a
+3CAD chip_id_flash          -      # plaintext chip ID in flash (4 bytes, high byte first); copied to chip_id, broadcast as the voice watermark and reported as the field 0x33 Serial Number
+3CB5 license_blob_enc       -      # encrypted licence block in flash, decrypted by license_decrypt via fb9c; holds the feature word, signed ID and licence numbers

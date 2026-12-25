@@ -43,7 +43,7 @@ def main():
             key = (f["name"], f["address"]) if f else ("<no function>", "")
             per.setdefault(key, []).append((x["from_address"], kind(x["type"])))
         label = "" if re.fullmatch(r"(0x)?[0-9a-fA-F]+", t) else t
-        print("== %08x %s  (%d refs, %d functions)" % (a, label, sum(map(len, per.values())), len(per)))
+        print("== %s %s  (%d refs, %d functions)" % (a if isinstance(a, str) else "%08x" % a, label, sum(map(len, per.values())), len(per)))
         for (name, fa), sites in sorted(per.items()):
             kinds = collections.Counter(k for _, k in sites)
             if only and not any(only in k for k in kinds):

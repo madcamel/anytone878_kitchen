@@ -1,0 +1,53 @@
+#!/bin/sh
+# sct: reverse engineer the SCT3258 baseband firmware (docs/sct3258/README.md) with the normal tools.
+#   sct bootstrap [IMG.hex]       decrypt the vendor image and build work/ghidra_sct (~40 s)
+#   sct start|stop|status|restart the project's API service (:8082; runs beside the MCU one on :8081)
+#   sct PROG TOOL args...         run tools/TOOL.py on a program, e.g.
+#     sct main trace 0834         sct main xrefs d2192          sct voc dec 40 8710
+#     echo "1390 name" | sct main ren && sct main names_snapshot
+#     sct main glob 2192 name - what it holds                    sct main note 0834 "text"
+# PROG (tools/hcfg.py SCT_PROGS): main = DMR application, voc = main with the AMBE+2 overlay loaded,
+#   fac = main with overlay fac000, alt = dPMR application, boot = the HPI boot loader / flash programmer.
+# Code addresses are bare hex words; data memory is d2192 or data:2192.
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+DIR=$ROOT/work/ghidra_sct
+PID=$DIR/serve.pid
+LOG=$DIR/serve.log
+PY=$ROOT/.venv/bin/python
+PORT=${D878_SCT_PORT:-8082}
+URL=http://127.0.0.1:$PORT/program_info
+running() { [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; }
+
+case "$1" in
+bootstrap) shift; exec "$PY" "$ROOT/scripts/sct_bootstrap.py" "$@" ;;
+start)
+	if running; then echo "already running (pid $(cat "$PID"))"; exit 0; fi
+	[ -f "$DIR/sct.gpr" ] || { echo "no project in $DIR: run scripts/sct bootstrap"; exit 1; }
+	JAVA_TOOL_OPTIONS="-Dghidra.external.modules=$ROOT/ghidra_zsp" setsid "$PY" "$ROOT/scripts/ghidra_serve.py" \
+		--project-dir "$DIR" --project-name sct --lock "$DIR/serve.flock" --port "$PORT" --mcp-port 0 \
+		--program /main --program /voc --program /fac --program /alt --program /boot >>"$LOG" 2>&1 < /dev/null &
+	echo $! > "$PID"
+	for i in $(seq 1 120); do
+		curl -s -m2 "$URL" >/dev/null 2>&1 && { echo "up (pid $(cat "$PID")) on :$PORT"; exit 0; }
+		running || { echo "died; see $LOG"; tail -20 "$LOG"; exit 1; }
+		sleep 1
+	done
+	echo "not answering after 120s; see $LOG"; exit 1 ;;
+stop)
+	if ! running; then echo "not running"; rm -f "$PID"; exit 0; fi
+	P=$(cat "$PID")
+	kill -TERM -- "-$P" 2>/dev/null || kill -TERM "$P"
+	for i in $(seq 1 60); do kill -0 "$P" 2>/dev/null || break; sleep 1; done
+	if kill -0 "$P" 2>/dev/null; then echo "still running after 60s (pid $P)"; exit 1; fi
+	rm -f "$PID"; echo "stopped" ;;
+status)
+	if running; then echo "running (pid $(cat "$PID"))"; curl -s -m2 "$URL" | head -c 300; echo
+	else echo "not running"; fi ;;
+restart) "$0" stop && "$0" start ;;
+main|voc|fac|alt|boot)
+	P=$1; T=$2
+	[ -n "$T" ] && [ -f "$ROOT/tools/$T.py" ] || { echo "usage: $0 $P TOOL args... (a tools/*.py name)"; exit 2; }
+	shift 2
+	D878_SCT=$P D878_SCT_API=${D878_SCT_API:-http://127.0.0.1:$PORT/} exec "$PY" "$ROOT/tools/$T.py" "$@" ;;
+*) sed -n '2,13p' "$0"; exit 2 ;;
+esac

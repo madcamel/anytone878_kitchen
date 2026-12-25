@@ -1,0 +1,13 @@
+# --- unsorted (tools/glob.py)
+4400 cos512_q15             -      # 512-entry cos(2*pi*n/512) Q15, DCT and FFT
+467B recip_n_q15            -      # 32768/N, index N
+50DF hoc_block_len_nib      -      # [L]: 4 nibbles = block length-2, L 9..56
+51B2 vuv_codebook           -      # 128 x 32 bit, 5-bit index uses every 4th: 2 bits/band (0 unvoiced 1 voiced 2 pulsed), 8 bands per 10 ms subframe
+52B2 golay_parity           -      # 12 parity words
+52BE cb_gain_delta          -      # 32, log2 Q11
+4AE8 cb_prba24              -      # 512 x 3, log2 Q11
+48E8 cb_prba58              -      # 128 x 4, log2 Q11
+4868 cb_hoc5                -      # 32 x 4
+4828 cb_hoc6                -      # 16 x 4
+47E8 cb_hoc7                -      # 16 x 4
+47C8 cb_hoc8                -      # 8 x 4

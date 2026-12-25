@@ -1,0 +1,27 @@
+# --- unsorted (tools/glob.py)
+0000 x                      -
+0002 flash_addr             -      # 3 words, one byte each, high first: next flash byte address; flash_src_open sets 000100
+0006 spi_tx_buf             -      # command byte (3 = READ), then the 3 address bytes
+000E flash_read_len         -      # bytes wanted by flash_src_read_words
+0010 spi_rx_buf             -      # one byte per word; 4 dummies (command + address), data from 0014
+0115 spi_bytes_left         -
+0116 spi_tx_ptr             -
+0117 spi_rx_ptr             -
+7B80 lfsr88_seed            -      # class 88 LFSR start 5072
+7B81 lfsr88_xor             -      # class 88 whitening constant 2808
+7B84 des_key_ready          -      # 0 = install the constant key on the first DES record
+7B85 des_lfsr_seed          -      # = key word 0; copied to des_lfsr_state at every record
+7B86 des_lfsr_xor           -      # = key word 1
+7B87 des_lfsr_state         -
+7B88 des_subkeys_enc        -      # 16 x 3 words
+7BB8 des_subkeys_dec        -      # the same 16 subkeys in reverse order
+7BE8 des_sboxes             -      # 8 x 64 words, unpacked from des_sboxes_packed
+7E00 des_tab_drop_parity    -      # 56 entries
+7E38 des_tab_fp             -      # 64 entries, final permutation with the last half swap folded in; alone = record class 8A
+7E78 des_tab_p              -      # 32 entries
+7E98 des_sboxes_packed      -      # 128 words, 4 nibbles each, low nibble first
+7F18 des_tab_e              -      # 48 entries
+7F48 des_tab_pc2            -      # 48 entries
+7F78 des_tab_shifts         -      # 16 entries
+7F88 des_tab_pc1            -      # 56 entries, on the parity-stripped key
+7FC0 des_tab_ip             -      # 64 entries

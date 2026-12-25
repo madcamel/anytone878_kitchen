@@ -3,6 +3,8 @@
 
   glob.py ADDR NAME [TYPE] [comment words...]   one global
   glob.py < lines                               batch, same format as globals.txt ("addr name type # c")
+  scripts/sct PROG glob ...                     same for a baseband program: 4-digit data addresses, filed in
+                                                the annotations/sct3258/ program that owns the address
   glob.py --apply                               re-apply the whole globals.txt to the running project
 
 TYPE: u8 u16 u32 ptr, T[N], or - (label only; default). An existing line for ADDR is replaced; a
@@ -15,12 +17,11 @@ import sys
 import gh
 import hcfg
 
-PATH = hcfg.ROOT / "annotations/globals.txt"
 SECTION = "# --- unsorted (tools/glob.py)"
 
 
 def fmt(a, name, typ, comment):
-    s = "%08X %-22s %-6s" % (a, name, typ)
+    s = ("%04X" if hcfg.SCT else "%08X") % a + " %-22s %-6s" % (name, typ)
     return (s + " # " + comment if comment else s).rstrip()
 
 
@@ -47,7 +48,7 @@ def upsert(lines, a, name, typ, comment):
 def main():
     argv = sys.argv[1:]
     if argv == ["--apply"]:
-        r = gh.apply_globals(str(PATH))
+        r = gh.apply_globals(str(hcfg.annot_path("globals")))
         print("applied %d globals%s" % (r["applied"], "; removed stale labels: " + " ".join(r["removed"]) if r["removed"] else ""))
         return
     if argv:
@@ -60,10 +61,15 @@ def main():
         todo = [(int(argv[0], 16), argv[1], typ, " ".join(rest))]
     else:
         todo = [p for p in map(parse, sys.stdin) if p]
-    lines = PATH.read_text().splitlines()
-    used = {p[1]: p[0] for p in (parse(l) for l in lines if not l.lstrip().startswith("#")) if p}
+    lock = hcfg.annot_lock()  # noqa: F841 (held until exit)
+    files = {}
     bad = 0
     for a, name, typ, comment in todo:
+        path = hcfg.annot_path("globals", "data", a)
+        if path not in files:
+            files[path] = path.read_text().splitlines() if path.exists() else []
+        lines = files[path]
+        used = {p[1]: p[0] for p in (parse(l) for l in lines if not l.lstrip().startswith("#")) if p}
         if used.get(name, a) != a:
             print("FAIL %08X %s: name already used at %08X" % (a, name, used[name]))
             bad += 1
@@ -75,9 +81,10 @@ def main():
             bad += 1
             continue
         how = upsert(lines, a, name, typ, comment)
-        used[name] = a
         print("%s %08X %s %s%s" % (how, a, name, typ, "  (dropped label %s)" % ",".join(r["removed"]) if r["removed"] else ""))
-    PATH.write_text("\n".join(lines) + "\n")
+    for path, lines in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n")
     if bad:
         sys.exit(1)
 

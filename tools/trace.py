@@ -12,6 +12,7 @@ import collections
 import sys
 
 import gh
+import hcfg
 from decr import resolve as resolve_dat
 from xrefs import kind
 
@@ -28,11 +29,8 @@ def calls_from(items):
 def data_refs(items):
     out = collections.defaultdict(collections.Counter)
     for x in items:
-        try:
-            ta = int(x["to_address"], 16)
-        except ValueError:                  # stack/register refs, e.g. "Stack[-0x1c]"
-            continue
-        if 0x20000000 <= ta < 0x20020000 or 0x40000000 <= ta < 0x60000000:
+        ta = hcfg.in_data(x["to_address"])
+        if ta is not None:
             out[(ta, x.get("to_symbol"))][kind(x["type"])] += 1
     return out
 

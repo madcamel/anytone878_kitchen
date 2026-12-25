@@ -1,0 +1,17 @@
+aab8 PRE only bit allocation in the vocoder: f0 7, V/UV 5, gain 5, PRBA 9+7, HOC 5+4+4+3 = 49
+aef2 PRE params: [0] type 1 voice 2 silence 3 tone, [2] L, [4:5] V/UV 2 bits x 16, [6] f0 cycles/sample Q19, [8..] log2 amplitude Q11
+8c60 PRE FEC: Golay 24,12 + PN-scrambled Golay 23,12 + 25 raw bits, interleave 72; skipped if state+21h = 0
+ad48 PRE IMBE seam: r4 = params of 2nd 10 ms subframe, r6 = params of 1st (interpolated); 3rd stack arg = bits. Params: 0 type(1 voice 2 silence 3 tone) 1 tone(ff) 2 L 4-5 V/UV 16x2 bits per 250 Hz 6 f0 cyc/sample Q19 7 pulse pos 8..3f log2 Ml Q11 40 ptr per-harmonic V/UV 41 block exponent
+9054 PRE synth 10 ms: r4 params (log2 Ml Q11, converted in place), r5 pcm out, r6 samples (4c-54), stack subframe index, dec_ctx
+a576 PRE Software floating point: value = mantissa/32768 * 2^exp, mantissa normalised. fp_div: r4 num exp, r5 den mantissa, r6 den exp, stack num mantissa (32-bit), exp out ptr
+a4e4 PRE r4 mantissa a, r5 exp a, r6 mantissa b, stack exp b, exp out ptr; returns the mantissa
+a52a PRE b - a (reversed operands); arguments as fp_add
+a6fe PRE r4 = exponent (in/out), stack 32-bit mantissa; quadratic fit, within 0.4 %
+a61c PRE r4 mantissa, r5 exp -> log2 as 16.16; 4th-order Taylor series about 1/sqrt(2)
+a658 PRE as log2_q16, rounded to 16 bits Q(15 - r6)
+b308 PRE acc48 = 48-bit accumulator in 3 words, low first: r4 ptr, stack 32-bit addend
+b366 PRE r5 > 0 shifts left, < 0 right (arithmetic)
+9792 PRE r4 dst, r5 src, r6 count, stack exp ptr (adds the exponent change): block floating point
+9250 PRE AMBE tone index -> 0 single tone (5-122), 1 DTMF (128-143), 2 Knox (144-159), 3 call progress (160-163), 4 not a tone
+b1c2 PRE Golay 23,12 (poly C75) error trapping: 32-bit codeword on the stack, returned corrected; fixes all patterns of up to 3 errors
+f430 PRE not a function: a shared epilogue

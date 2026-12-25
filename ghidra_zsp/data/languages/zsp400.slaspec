@@ -1,0 +1,196 @@
+# ZSP400 (ZSP "G1") for Ghidra. Opcode map: ZSP400 DSP Architecture manual (2001) section 8.3; semantics
+# checked against the SCT3258 boot code (tools/zsp400emu.py). Code and data are separate word-addressed
+# spaces. MAC/Viterbi instructions are opaque pcodeops: disassembly is right, their arithmetic isn't modeled.
+define endian=little;
+define alignment=2;
+define space ram type=ram_space size=2 wordsize=2 default;
+define space data type=ram_space size=2 wordsize=2;
+define space register type=register_space size=2;
+
+define register offset=0 size=2 [ r0 r1 r2 r3 r4 r5 r6 r7 r8 r9 r10 r11 r12 r13 r14 r15 ];
+define register offset=0 size=4 [ r1r0 r3r2 r5r4 r7r6 r9r8 r11r10 r13r12 r15r14 ];
+define register offset=0x100 size=2 [
+  c0 loop2 loop3 c3 c4 loop0 loop1 c7 smode c9 c10 c11 c12 c13 c14 c15
+  cpc rpc c18 c19 c20 c21 c22 c23 c24 c25 c26 c27 c28 c29 tpc c31 ];
+define register offset=0x200 size=1 [ Z N C V ];
+define register offset=0x300 size=2 [ pc ];
+
+define token op(16)
+  hi4=(12,15) sel=(8,11) ra=(4,7) rb=(0,3) rd=(8,11) pa=(5,7) pab0=(4,4)
+  imm8=(0,7) simm8=(0,7) signed  simm12=(0,11) signed  imm4=(0,3) simm4=(0,3) signed
+  off3=(8,10) signed  o11=(11,11) sel5=(8,10) hi7=(9,15) creg=(4,8) creg_lo=(4,7) crl=(8,10) o3hi=(11,15) hi8=(8,15) full=(0,15)
+;
+attach variables [ ra rb rd ] [ r0 r1 r2 r3 r4 r5 r6 r7 r8 r9 r10 r11 r12 r13 r14 r15 ];
+attach variables [ pa ] [ r1r0 r3r2 r5r4 r7r6 r9r8 r11r10 r13r12 r15r14 ];
+attach variables [ creg ] [
+  c0 loop2 loop3 c3 c4 loop0 loop1 c7 smode c9 c10 c11 c12 c13 c14 c15
+  cpc rpc c18 c19 c20 c21 c22 c23 c24 c25 c26 c27 c28 c29 tpc c31 ];
+attach variables [ creg_lo ] [
+  c0 loop2 loop3 c3 c4 loop0 loop1 c7 smode c9 c10 c11 c12 c13 c14 c15 ];
+attach variables [ crl ] [ c0 loop2 loop3 c3 c4 loop0 loop1 c7 ];
+
+define pcodeop reverse_bits; define pcodeop norm; define pcodeop norm32; define pcodeop round32;
+define pcodeop mac; define pcodeop mac2; define pcodeop dmac; define pcodeop cmac; define pcodeop viterbi;
+
+macro zn(v) { Z = v == 0; N = v s< 0; }
+macro addf(a,b) { C = carry(a,b); V = scarry(a,b); }
+macro subf(a,b) { C = b <= a; V = sborrow(a,b); Z = a == b; N = a s< b; }
+
+rel12: t is simm12 [ t = inst_start + simm12; ] { export *[ram]:2 t; }
+call12: t is simm12 [ t = inst_start + 2*simm12; ] { export *[ram]:2 t; }
+rel8: t is simm8 [ t = inst_start + simm8; ] { export *[ram]:2 t; }
+
+:br rel12 is hi4=0 & rel12 { goto rel12; }
+:call call12 is hi4=1 & call12 { rpc = inst_next; call call12; }
+:movl rd,imm8 is hi4=2 & rd & imm8 { rd = (rd & 0xff00) | imm8; }
+:movh rd,imm8 is hi4=3 & rd & imm8 { rd = (rd & 0x00ff) | (imm8 << 8); }
+
+:bz rel8 is hi4=4 & sel=0 & rel8 { if (Z) goto rel8; }
+:bnz rel8 is hi4=4 & sel=1 & rel8 { if (!Z) goto rel8; }
+:bge rel8 is hi4=4 & sel=2 & rel8 { if (!N) goto rel8; }
+:blt rel8 is hi4=4 & sel=3 & rel8 { if (N) goto rel8; }
+:bgt rel8 is hi4=4 & sel=4 & rel8 { if (!N && !Z) goto rel8; }
+:ble rel8 is hi4=4 & sel=5 & rel8 { if (N || Z) goto rel8; }
+:bov rel8 is hi4=4 & sel=6 & rel8 { if (V) goto rel8; }
+:bnov rel8 is hi4=4 & sel=7 & rel8 { if (!V) goto rel8; }
+:bc rel8 is hi4=4 & sel=8 & rel8 { if (C) goto rel8; }
+:bnc rel8 is hi4=4 & sel=9 & rel8 { if (!C) goto rel8; }
+:agn2 rel8 is hi4=4 & sel=12 & rel8 { local t = loop2; loop2 = loop2 - 1; if (t != 0) goto rel8; }
+:agn3 rel8 is hi4=4 & sel=13 & rel8 { local t = loop3; loop3 = loop3 - 1; if (t != 0) goto rel8; }
+:agn0 rel8 is hi4=4 & sel=14 & rel8 { local t = loop0; loop0 = loop0 - 1; if (t != 0) goto rel8; }
+:agn1 rel8 is hi4=4 & sel=15 & rel8 { local t = loop1; loop1 = loop1 - 1; if (t != 0) goto rel8; }
+
+# accumulator a = r1r0, b = r3r2
+:mac.a ra,rb is hi4=5 & sel=0 & ra & rb { r1r0 = mac(r1r0,ra,rb); }
+:macn.a ra,rb is hi4=5 & sel=1 & ra & rb { r1r0 = mac(r1r0,-ra,rb); }
+:mul.a ra,rb is hi4=5 & sel=2 & ra & rb { r1r0 = (sext(ra)*sext(rb)) << 1; }
+:muln.a ra,rb is hi4=5 & sel=3 & ra & rb { r1r0 = -((sext(ra)*sext(rb)) << 1); }
+:mac2.a ra,rb is hi4=5 & sel=4 & ra & rb { r1r0 = mac2(r1r0,ra,rb); }
+:cmacr.a ra,rb is hi4=5 & sel=5 & ra & rb { r1r0 = cmac(r1r0,ra,rb,0:1); }
+:dmac.a ra,rb is hi4=5 & sel=6 & ra & rb { r1r0 = dmac(r1r0,ra,rb); }
+:cmaci.a ra,rb is hi4=5 & sel=7 & ra & rb { r1r0 = cmac(r1r0,ra,rb,1:1); }
+:mac.b ra,rb is hi4=5 & sel=8 & ra & rb { r3r2 = mac(r3r2,ra,rb); }
+:macn.b ra,rb is hi4=5 & sel=9 & ra & rb { r3r2 = mac(r3r2,-ra,rb); }
+:mul.b ra,rb is hi4=5 & sel=10 & ra & rb { r3r2 = (sext(ra)*sext(rb)) << 1; }
+:muln.b ra,rb is hi4=5 & sel=11 & ra & rb { r3r2 = -((sext(ra)*sext(rb)) << 1); }
+:mac2.b ra,rb is hi4=5 & sel=12 & ra & rb { r3r2 = mac2(r3r2,ra,rb); }
+:cmacr.b ra,rb is hi4=5 & sel=13 & ra & rb { r3r2 = cmac(r3r2,ra,rb,0:1); }
+:dmac.b ra,rb is hi4=5 & sel=14 & ra & rb { r3r2 = dmac(r3r2,ra,rb); }
+:cmaci.b ra,rb is hi4=5 & sel=15 & ra & rb { r3r2 = cmac(r3r2,ra,rb,1:1); }
+
+:st ra,[rb+off3] is hi4=6 & o11=0 & off3 & ra & rb { local p = rb + off3; *[data]:2 p = ra; }
+:stdu pa,[rb]"+2" is hi4=6 & sel=8 & pa & pab0=0 & rb { local p = rb; *[data]:4 p = pa; rb = p + 2; }
+:stu ra,[rb]"+1" is hi4=6 & sel=9 & ra & rb { local p = rb; *[data]:2 p = ra; rb = p + 1; }
+:stu ra,[rb]"+2" is hi4=6 & sel=10 & ra & rb { local p = rb; *[data]:2 p = ra; rb = p + 2; }
+:stdu pa,[rb]"-2" is hi4=6 & sel=11 & pa & pab0=0 & rb { local p = rb - 1; *[data]:4 p = pa; rb = rb - 2; }
+:stx ra,[rb+r13] is hi4=6 & sel=12 & ra & rb & r13 { local p = rb + r13; *[data]:2 p = ra; }
+:stxu ra,[rb]"+r13" is hi4=6 & sel=13 & ra & rb { local p = rb + r13; *[data]:2 p = ra; rb = p; }
+:stu ra,[rb]"-2" is hi4=6 & sel=14 & ra & rb { local p = rb; *[data]:2 p = ra; rb = p - 2; }
+:stu ra,[rb]"-1" is hi4=6 & sel=15 & ra & rb { local p = rb; *[data]:2 p = ra; rb = p - 1; }
+
+:ld ra,[rb+off3] is hi4=7 & o11=0 & off3 & ra & rb { local p = rb + off3; ra = *[data]:2 p; }
+:lddu pa,[rb]"+2" is hi4=7 & sel=8 & pa & pab0=0 & rb { local p = rb; rb = p + 2; pa = *[data]:4 p; }
+:ldu ra,[rb]"+1" is hi4=7 & sel=9 & ra & rb { local p = rb; rb = p + 1; ra = *[data]:2 p; }
+:ldu ra,[rb]"+2" is hi4=7 & sel=10 & ra & rb { local p = rb; rb = p + 2; ra = *[data]:2 p; }
+:lddu pa,[rb]"-2" is hi4=7 & sel=11 & pa & pab0=0 & rb { local p = rb - 1; rb = rb - 2; pa = *[data]:4 p; }
+:ldx ra,[rb+r13] is hi4=7 & sel=12 & ra & rb & r13 { local p = rb + r13; ra = *[data]:2 p; }
+:ldxu ra,[rb]"+r13" is hi4=7 & sel=13 & ra & rb { local p = rb + r13; rb = p; ra = *[data]:2 p; }
+:ldu ra,[rb]"-2" is hi4=7 & sel=14 & ra & rb { local p = rb; rb = p - 2; ra = *[data]:2 p; }
+:ldu ra,[rb]"-1" is hi4=7 & sel=15 & ra & rb { local p = rb; rb = p - 1; ra = *[data]:2 p; }
+
+:add ra,rb is hi4=8 & sel=0 & ra & rb { addf(ra,rb); ra = ra + rb; zn(ra); }
+:cmp ra,rb is hi4=8 & sel=1 & ra & rb { subf(ra,rb); }
+:shll ra,rb is hi4=8 & sel=2 & ra & rb { ra = ra << rb; zn(ra); }
+:shrl ra,rb is hi4=8 & sel=3 & ra & rb { ra = ra >> rb; zn(ra); }
+:shla ra,rb is hi4=8 & sel=4 & ra & rb { ra = ra << rb; zn(ra); }
+:shra ra,rb is hi4=8 & sel=5 & ra & rb { ra = ra s>> rb; zn(ra); }
+:sub ra,rb is hi4=8 & sel=6 & ra & rb { subf(ra,rb); ra = ra - rb; }
+:norm ra,rb is hi4=8 & sel=7 & ra & rb { ra = norm(rb); }
+:and ra,rb is hi4=8 & sel=8 & ra & rb { ra = ra & rb; zn(ra); }
+:or ra,rb is hi4=8 & sel=9 & ra & rb { ra = ra | rb; zn(ra); }
+:xor ra,rb is hi4=8 & sel=10 & ra & rb { ra = ra ^ rb; zn(ra); }
+:not ra,rb is hi4=8 & sel=11 & ra & rb { ra = ~rb; zn(ra); }
+:abs ra,rb is hi4=8 & sel=12 & ra & rb { local v = rb; local m = v s>> 15; ra = (v ^ m) - m; zn(ra); }
+:min ra,rb is hi4=8 & sel=13 & ra & rb { local g = zext(rb s< ra); C = rb s< ra; ra = ra * (1 - g) + rb * g; }
+:max ra,rb is hi4=8 & sel=14 & ra & rb { local g = zext(ra s< rb); C = ra s< rb; ra = ra * (1 - g) + rb * g; }
+:neg ra,rb is hi4=8 & sel=15 & ra & rb { ra = -rb; zn(ra); }
+
+# 32-bit forms. pb = the pair named by the low nibble. The SCT3258 code uses odd registers where the manual's
+# table reserves them: any register as a shift count, any 16-bit register as norm.e's destination.
+pb: r1r0 is rb=0 & r1r0 { export r1r0; }
+pb: r3r2 is rb=2 & r3r2 { export r3r2; }
+pb: r5r4 is rb=4 & r5r4 { export r5r4; }
+pb: r7r6 is rb=6 & r7r6 { export r7r6; }
+pb: r9r8 is rb=8 & r9r8 { export r9r8; }
+pb: r11r10 is rb=10 & r11r10 { export r11r10; }
+pb: r13r12 is rb=12 & r13r12 { export r13r12; }
+pb: r15r14 is rb=14 & r15r14 { export r15r14; }
+:add.e pa,pb is hi4=9 & sel=0 & pa & pab0=0 & pb { addf(pa,pb); pa = pa + pb; zn(pa); }
+:cmp.e pa,pb is hi4=9 & sel=1 & pa & pab0=0 & pb { subf(pa,pb); }
+:shll.e pa,rb is hi4=9 & sel=2 & pa & pab0=0 & rb { pa = pa << rb; zn(pa); }
+:shrl.e pa,rb is hi4=9 & sel=3 & pa & pab0=0 & rb { pa = pa >> rb; zn(pa); }
+:shla.e pa,rb is hi4=9 & sel=4 & pa & pab0=0 & rb { pa = pa << rb; zn(pa); }
+:shra.e pa,rb is hi4=9 & sel=5 & pa & pab0=0 & rb { pa = pa s>> rb; zn(pa); }
+:sub.e pa,pb is hi4=9 & sel=6 & pa & pab0=0 & pb { subf(pa,pb); pa = pa - pb; }
+:norm.e ra,pb is hi4=9 & sel=7 & ra & pb { ra = norm32(pb); }
+:and.e pa,pb is hi4=9 & sel=8 & pa & pab0=0 & pb { pa = pa & pb; zn(pa); }
+:or.e pa,pb is hi4=9 & sel=9 & pa & pab0=0 & pb { pa = pa | pb; zn(pa); }
+:xor.e pa,pb is hi4=9 & sel=10 & pa & pab0=0 & pb { pa = pa ^ pb; zn(pa); }
+:not.e pa,pb is hi4=9 & sel=11 & pa & pab0=0 & pb { pa = ~pb; zn(pa); }
+:abs.e pa,pb is hi4=9 & sel=12 & pa & pab0=0 & pb { local v = pb; local m = v s>> 31; pa = (v ^ m) - m; zn(pa); }
+:min.e pa,pb is hi4=9 & sel=13 & pa & pab0=0 & pb { local g = zext(pb s< pa); pa = pa * (1 - g) + pb * g; }
+:max.e pa,pb is hi4=9 & sel=14 & pa & pab0=0 & pb { local g = zext(pa s< pb); pa = pa * (1 - g) + pb * g; }
+:neg.e pa,pb is hi4=9 & sel=15 & pa & pab0=0 & pb { pa = -pb; zn(pa); }
+
+:addsi ra,simm4 is hi4=10 & sel=0 & ra & simm4 { local b:2 = simm4; addf(ra,b); ra = ra + b; zn(ra); }
+:cmp ra,simm4 is hi4=10 & sel=1 & ra & simm4 { local b:2 = simm4; subf(ra,b); }
+:shll ra,imm4 is hi4=10 & sel=2 & ra & imm4 { ra = ra << imm4; zn(ra); }
+:shrl ra,imm4 is hi4=10 & sel=3 & ra & imm4 { ra = ra >> imm4; zn(ra); }
+:shla ra,imm4 is hi4=10 & sel=4 & ra & imm4 { ra = ra << imm4; zn(ra); }
+:shra ra,imm4 is hi4=10 & sel=5 & ra & imm4 { ra = ra s>> imm4; zn(ra); }
+:mov ra,simm4 is hi4=10 & sel=6 & ra & simm4 { ra = simm4; }
+:call ra is hi4=10 & sel=7 & ra { rpc = inst_next; call [ra]; }
+:bitc ra,imm4 is hi4=10 & sel=8 & ra & imm4 { ra = ra & ~(1 << imm4); }
+:bits ra,imm4 is hi4=10 & sel=9 & ra & imm4 { ra = ra | (1 << imm4); }
+:biti ra,imm4 is hi4=10 & sel=10 & ra & imm4 { ra = ra ^ (1 << imm4); }
+:bitt ra,imm4 is hi4=10 & sel=11 & ra & imm4 { Z = (ra & (1 << imm4)) == 0; }
+:bitc "%"^creg_lo,imm4 is hi4=10 & sel=12 & creg_lo & imm4 { creg_lo = creg_lo & ~(1 << imm4); }
+:bits "%"^creg_lo,imm4 is hi4=10 & sel=13 & creg_lo & imm4 { creg_lo = creg_lo | (1 << imm4); }
+:biti "%"^creg_lo,imm4 is hi4=10 & sel=14 & creg_lo & imm4 { creg_lo = creg_lo ^ (1 << imm4); }
+:bitt "%"^creg_lo,imm4 is hi4=10 & sel=15 & creg_lo & imm4 { Z = (creg_lo & (1 << imm4)) == 0; }
+
+:round.e pa,pb is hi4=11 & o11=0 & sel5=0 & pa & pab0=0 & pb { pa = round32(pb); }  # pa = pb + 0x8000
+:cmp.e pa,simm4 is hi4=11 & o11=0 & sel5=1 & pa & pab0=0 & simm4 { local b:4 = simm4; subf(pa,b); }
+:shll.e pa,imm4 is hi4=11 & o11=0 & sel5=2 & pa & pab0=0 & imm4 { pa = pa << imm4; zn(pa); }
+:shrl.e pa,imm4 is hi4=11 & o11=0 & sel5=3 & pa & pab0=0 & imm4 { pa = pa >> imm4; zn(pa); }
+:shla.e pa,imm4 is hi4=11 & o11=0 & sel5=4 & pa & pab0=0 & imm4 { pa = pa << imm4; zn(pa); }
+:shra.e pa,imm4 is hi4=11 & o11=0 & sel5=5 & pa & pab0=0 & imm4 { pa = pa s>> imm4; zn(pa); }
+:addc.e pa,pb is hi4=11 & o11=0 & sel5=6 & pa & pab0=0 & pb { pa = pa + pb + zext(C); zn(pa); }
+:subc.e pa,pb is hi4=11 & o11=0 & sel5=7 & pa & pab0=0 & pb { pa = pa - pb - zext(!C); zn(pa); }
+:mov rb,"%"^creg is hi7=0x5c & creg & rb { rb = creg; }
+:mov "%"^creg,rb is hi7=0x5d & creg & rb { creg = rb; }
+# usually a return (target popped from the stack); scripts/sct_bootstrap.py turns the constant ones into jumps
+:mov "%"^"cpc",rb is hi7=0x5d & creg=16 & rb { return [rb]; }
+:mov ra,rb is hi8=0xbc & ra & rb { ra = rb; }
+:ret is full=0xbf01 { return [rpc]; }
+:reti is full=0xbf02 { return [tpc]; }
+:revb ra,imm4 is hi4=12 & sel=0 & ra & imm4 { ra = reverse_bits(ra, imm4:1); }
+:revb ra,0 is hi4=12 & sel=0 & ra & imm4=0 { ra = ra & 1; }
+:nop is hi4=12 & sel=15 { }
+:movl "%"^crl,imm8 is o3hi=0x1a & crl & imm8 { crl = (crl & 0xff00) | imm8; }
+:movh "%"^crl,imm8 is o3hi=0x1b & crl & imm8 { crl = (crl & 0x00ff) | (imm8 << 8); }
+
+:vit_a ra,rb is hi4=14 & sel=0 & ra & rb { r1r0 = viterbi(r1r0,ra,rb,0:1); }
+:vit_b ra,rb is hi4=14 & sel=1 & ra & rb { r3r2 = viterbi(r3r2,ra,rb,1:1); }
+:padd.a pa,pb is hi4=14 & sel=2 & pa & pab0=0 & pb { local x = pa; local y = pb; r0 = x:2 + y:2; r1 = x(2) + y(2); }
+:psub.a pa,pb is hi4=14 & sel=3 & pa & pab0=0 & pb { local x = pa; local y = pb; r0 = x:2 - y:2; r1 = x(2) - y(2); }
+:imul.a ra,rb is hi4=14 & sel=4 & ra & rb { r1r0 = sext(ra) * sext(rb); }
+:cmulr.a ra,rb is hi4=14 & sel=5 & ra & rb { r1r0 = cmac(0:4,ra,rb,0:1); }
+:dmul.a ra,rb is hi4=14 & sel=6 & ra & rb { r1r0 = dmac(0:4,ra,rb); }
+:cmuli.a ra,rb is hi4=14 & sel=7 & ra & rb { r1r0 = cmac(0:4,ra,rb,1:1); }
+:padd.b pa,pb is hi4=14 & sel=10 & pa & pab0=0 & pb { local x = pa; local y = pb; r2 = x:2 + y:2; r3 = x(2) + y(2); }
+:psub.b pa,pb is hi4=14 & sel=11 & pa & pab0=0 & pb { local x = pa; local y = pb; r2 = x:2 - y:2; r3 = x(2) - y(2); }
+:imul.b ra,rb is hi4=14 & sel=12 & ra & rb { r3r2 = sext(ra) * sext(rb); }
+:cmulr.b ra,rb is hi4=14 & sel=13 & ra & rb { r3r2 = cmac(0:4,ra,rb,0:1); }
+:dmul.b ra,rb is hi4=14 & sel=14 & ra & rb { r3r2 = dmac(0:4,ra,rb); }
+:cmuli.b ra,rb is hi4=14 & sel=15 & ra & rb { r3r2 = cmac(0:4,ra,rb,1:1); }

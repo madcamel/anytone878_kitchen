@@ -34,10 +34,12 @@ python3 -I tools/buildmap.py     # stdlib only; edit FIELDS in buildmap.py, neve
 
 ## Findings from the vendor update package (not protocol, but settled)
 
-- **Core:** the baseband core is a proprietary 16-bit DSP, not ARM/MIPS (internal name SCT3252; HPI boot
-  of a 1024-word loader). No disassembler exists for it.
+- **Core:** the baseband core is a 16-bit **ZSP400 "G1"** DSP (LSI/VeriSilicon; internal name SCT3252 in
+  the vendor .NET namespace), not ARM/MIPS; HPI boot of a 1024-word loader. A full Ghidra processor module
+  and project builder now exist — see `docs/sct3258/` for the framework and findings.
 - **Firmware images:** the `.hex` images (Intel-HEX, sections BootLoader / System / Modem / Vocoder1–7 /
   User2–3 at ≥ 0xF800) have ≈ 8 bits/byte entropy. The PC flasher sends them **verbatim**: there is no
-  host-side crypto or compression, so any scrambling happens on-chip.
+  host-side crypto or compression. The on-chip scrambling is XOR/LFSR/DES obfuscation and is now **fully
+  reversed** (`tools/sct_fwunpack.py`; details in `docs/sct3258/`).
 - **Flashing:** uses TYPE-4 program packets `[80–83][class A8/A7/A3/A5][addr u16 LE][count u16 LE][words]`.
   Don't reflash the baseband from custom firmware.

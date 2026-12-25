@@ -41,6 +41,12 @@ firmware (hardware, tasks, RF, DMR chip protocol), written for AI coding agents 
   debugging don't need Ghidra.
 - Optional: the GhidraMCP extension (LaurieWired, 2.x) if you want Ghidra as an MCP server for an
   AI assistant (`.mcp.json` is local; the harness itself doesn't need it).
+- Optional, for reverse engineering the **SCT3258 baseband** firmware (not the MCU): the vendor
+  baseband update package (the "SCT_PORT" / "D8x8UV Base Band Update" distribution), which contains
+  `SCT3258TD_UpdateFlash_v2_01_05NJ.hex` — our radio's version. Put the `.hex` in `vendor/sct3258/`
+  (git-ignored, copyrighted — never committed), `pip install -r requirements.txt` for the
+  `cryptography` dep, then `scripts/sct bootstrap && scripts/sct start`. Uses the ZSP400 processor
+  module in `ghidra_zsp/` (loaded from the repo, nothing installed into Ghidra). See `docs/sct3258/`.
 
 ## Serial port access (Linux)
 

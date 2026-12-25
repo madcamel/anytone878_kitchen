@@ -5,6 +5,9 @@ Every tool imports this instead of hard-coding locations. Overrides via environm
   D878_FW_DIR    directory holding the stock firmware files (default: <root>/firmware)
   D878_API       base URL of scripts/ghidra_serve.py's API (default: http://127.0.0.1:8081/)
   D878_PORT      radio serial port (default: /dev/ttyACM0)
+  D878_SCT       RE tools work on this SCT3258 baseband program (main voc fac alt boot) instead of the
+                 MCU firmware; normally set by scripts/sct
+  D878_SCT_API   base URL of the baseband project's API (default: http://127.0.0.1:8082/)
   GHIDRA_INSTALL_DIR  Ghidra 12.x install (used by the shell scripts / service)
 """
 import os
@@ -18,6 +21,59 @@ CACHE = WORK / "cache"              # decompile cache (tools/dump.py), menu map 
 ANNOT = ROOT / "annotations"        # names.txt / globals.txt: the shared RE knowledge
 API = os.environ.get("D878_API", "http://127.0.0.1:8081/")
 PORT = os.environ.get("D878_PORT", "/dev/ttyACM0")
+
+# SCT3258 baseband programs (docs/sct3258/README.md): what the DSP's memory holds in each state. `base` is the
+# program whose resident code and data it shares; `code`/`data` are the word ranges an overlay replaces.
+# An annotation belongs to the program that owns its address and shows up in every program sharing it.
+SCT_ALL = [(0, 0xffff)]
+SCT_PROGS = {
+    "main": dict(base=None, code=SCT_ALL, data=SCT_ALL, streams=["main"]),
+    "voc": dict(base="main", code=[(0x8350, 0xf7db)], data=[(0x4348, 0x5457)], streams=["main", "ovl_fb8000"]),
+    "fac": dict(base="main", code=[(0xcd50, 0xf7db)], data=[], streams=["main", "ovl_fac000"]),
+    "alt": dict(base=None, code=SCT_ALL, data=SCT_ALL, streams=["alt"]),
+    "boot": dict(base=None, code=SCT_ALL, data=SCT_ALL, streams=[]),
+}
+SCT_ANNOT = ANNOT / "sct3258"
+SCT = os.environ.get("D878_SCT", "")
+if SCT:
+    if SCT not in SCT_PROGS:
+        raise SystemExit("D878_SCT=%s: use one of %s" % (SCT, " ".join(SCT_PROGS)))
+    API = os.environ.get("D878_SCT_API", "http://127.0.0.1:8082/")
+
+
+def sct_owner(prog, space, a):
+    """Program whose annotation files hold word address `a` (space 'code' or 'data') as seen from `prog`."""
+    d = SCT_PROGS[prog]
+    if d["base"] and not any(lo <= a <= hi for lo, hi in d[space]):
+        return sct_owner(d["base"], space, a)
+    return prog
+
+
+def annot_path(kind, space="code", a=None):
+    """annotations file `kind` (names, globals, comments) for the current target."""
+    if not SCT:
+        return ANNOT / (kind + ".txt")
+    return SCT_ANNOT / (SCT if a is None else sct_owner(SCT, space, a)) / (kind + ".txt")
+
+
+def annot_lock():
+    """Hold while reading and rewriting annotation files, so parallel sessions don't lose lines."""
+    import fcntl
+    WORK.mkdir(exist_ok=True)
+    f = open(WORK / "annotations.lock", "w")
+    fcntl.flock(f, fcntl.LOCK_EX)
+    return f
+
+
+def in_data(a):
+    """Is this API address string a RAM or peripheral address? -> int or None"""
+    if SCT:
+        return int(a[5:], 16) if a.startswith("data:") else None
+    try:
+        v = int(a, 16)
+    except ValueError:                  # stack/register refs, e.g. "Stack[-0x1c]"
+        return None
+    return v if 0x20000000 <= v < 0x20020000 or 0x40000000 <= v < 0x60000000 else None
 
 BASE = 0x08004000                   # app load address (16 KB bootloader below, not in the update file)
 CODE_END = 0x080A0000               # code below, strings/menus/tables above
