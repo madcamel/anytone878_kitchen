@@ -25,7 +25,7 @@ the frequency under the cursor (a magenta line in a strip of smoked glass), its 
 | Knob | move the cursor, faster if you spin it; lands on the signal in that column | 2.5 kHz up/down, faster if you spin it; stops at signals it has heard (keep spinning to go past) |
 | Menu | jump to the next signal in view; hold = forget all signals, also those out of view | next signal |
 | # | listen to the signal under the cursor | back to scanning |
-| * | list of the signals in view, on the air and most recent first | |
+| * | list of the signals in view, by frequency; green = on the air | |
 | 0 | ignore this signal, or stop ignoring it | |
 | Up / Down | change the range | other signal |
 | P2 | zoom in, 1 MHz at the closest | put it in the VFO and leave |

@@ -398,20 +398,14 @@ static OWN_FRAME void draw_waterfall(uint32_t c0, uint32_t c1, uint32_t rows)
     px_end();
 }
 
-/* The list, in the order shown: on the air first, then most recent; ignored ones last. Returns the count. */
+/* The list, in the order shown: by frequency, so that no row moves when a signal comes or goes. Returns the count. */
 static uint32_t sorted(uint8_t *ix)
 {
     uint32_t n = 0;
     for (uint32_t i = 0; i < NHITS; i++) {
-        const struct hit *h = &S->hits[i];
-        if (!in_view(h)) continue;
-        uint32_t k = h->lock ? 0x20000u : h->on ? 0 : 1 + ((S->sec - h->last) & 0xFFFF), j = n++;
-        for (; j; j--) {
-            const struct hit *g = &S->hits[ix[j - 1]];
-            uint32_t q = g->lock ? 0x20000u : g->on ? 0 : 1 + ((S->sec - g->last) & 0xFFFF);
-            if (q < k || (q == k && g->f < h->f)) break;
-            ix[j] = ix[j - 1];
-        }
+        if (!in_view(&S->hits[i])) continue;
+        uint32_t j = n++;
+        for (; j && S->hits[ix[j - 1]].f > S->hits[i].f; j--) ix[j] = ix[j - 1];
         ix[j] = (uint8_t)i;
     }
     return n;
@@ -422,7 +416,7 @@ static OWN_FRAME void draw_list(void)
     uint8_t ix[NHITS];
     uint32_t n = sorted(ix), sel = 0, top;
     struct hit *cur = hit_near(S->cursor, STEP / 2);
-    for (uint32_t i = 0; i < n; i++) if (&S->hits[ix[i]] == cur) sel = i;
+    while (sel + 1 < n && hit_f(&S->hits[ix[sel]]) < S->cursor && &S->hits[ix[sel]] != cur) sel++;   /* or the next one up */
     top = sel > 7 ? sel - 7 : 0;
     for (uint32_t r = 0; r < 8; r++) {
         char b[32], *p = b;
@@ -1107,28 +1101,18 @@ static void resume(void)
     S->dirty |= D_FULL;
 }
 
-/* move the cursor to another signal: by frequency on the scan page, in list order on the list page */
+/* move the cursor to the next signal by frequency, round and round; only the list page stops at ignored ones */
 static void next_hit(int up)
 {
-    uint8_t ix[NHITS];
-    uint32_t n = sorted(ix), best = 0, wrap = 0, k = 0;
-    if (S->list) {
-        if (!n) return;
-        struct hit *cur = hit_near(S->cursor, STEP / 2);
-        for (k = 0; k < n && &S->hits[ix[k]] != cur; k++) ;
-        k = k == n ? 0 : up ? (k + 1 < n ? k + 1 : 0) : (k ? k - 1 : n - 1);
-        best = hit_f(&S->hits[ix[k]]);
-    } else {
-        for (; k < n; k++) {
-            uint32_t f = hit_f(&S->hits[ix[k]]);
-            if (S->hits[ix[k]].lock) continue;
-            if (up ? f > S->cursor && (!best || f < best) : f < S->cursor && f > best) best = f;
-            if (!wrap || (up ? f < wrap : f > wrap)) wrap = f;
-        }
-        if (!best) best = wrap;
-        if (!best) return;
+    uint32_t best = 0, wrap = 0;
+    for (const struct hit *h = S->hits; h < S->hits + NHITS; h++) {
+        uint32_t f = hit_f(h);
+        if (!in_view(h) || (h->lock && !S->list)) continue;
+        if (up ? f > S->cursor && (!best || f < best) : f < S->cursor && f > best) best = f;
+        if (!wrap || (up ? f < wrap : f > wrap)) wrap = f;
     }
-    S->cursor = best;
+    if (!best) best = wrap;
+    if (best) S->cursor = best;
 }
 
 static void zoom(int in)                          /* stops at both ends: a press too many mustn't listen or leave */

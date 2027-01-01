@@ -474,10 +474,11 @@ def test(e, m, fw):
     assert abs(e.r16(S + O_FL0) - f1) <= 16, "floor climbs: %.1f -> %.1f dB" % (f1 / 8, e.r16(S + O_FL0) / 8)
     del air[lo]; e.write(S, save)
 
-    # 7. the list: on the air first, then most recent; its selection is the cursor; long Menu forgets everything
+    # 7. the list: by frequency, and no row moves when a signal comes back; its selection is the cursor; long Menu forgets everything
     for _ in range(3000): call("scope_scan_step")
     key(STAR); t = render(); shot("4_list")
-    assert t[1].startswith("462.5625 +") and t[1].endswith("now") and t[2].startswith("460.1750 +") and t[2][-1] in "smh", t
+    assert t[1].startswith("460.1750 +") and t[1][-1] in "smh" and t[2].startswith("462.5625 +") and t[2].endswith("now"), t
+    air[46017500] = 12; passes(2); u = [x[:8] for x in render()]; del air[46017500]; assert u == [x[:8] for x in t], "rows moved: %s" % u
     key(STAR); render(); shot("5_ups")
 
     DWT = 0xE0001004
@@ -643,7 +644,7 @@ def test(e, m, fw):
     e.write(S + O_HITS, b"".join(struct.pack("<IHBB", 44444400 // 250 + 4 * i | 127 << 18 | 44 << 25 | lock << 31, sec - a & 0xFFFF, on | 44 << 1, 30)
                                  for i, (a, lock, on) in enumerate(ages)) + bytes(8 * (NHITS - len(ages))))
     key(STAR); t = render(); rows = [x.split(" ", 1)[1] for x in t[1:8]]; key(STAR)
-    assert rows == ["+44 now", "+44 99s", "+44 1m", "+44 99m", "+44 1h", "+44 18h", " ignored"], t
+    assert rows == ["+44 99s", "+44 1m", "+44 99m", "+44 1h", "+44 18h", " ignored", "+44 now"], t
     texts |= {(12, "444.4444 +44 %s" % a) for a in ("44s", "99s", "44m", "99m", "44h", "now")}
     e.write(S + O_HITS, bytes(8 * NHITS)); reopen(14552000)
 

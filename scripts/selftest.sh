@@ -62,11 +62,11 @@ build "mods: baseline + capture" 84edf634835ba1380fcc2cc874fd10153c130768615358e
 	"$ROOT/out/D878UV_V4.00_nosnake_base+capture/D878UV_V4.00_nosnake_base+capture.bin" "$PY" "$ROOT/patches/modbuild.py" --no-snake capture
 build "mods: baseline + aprs_rx" 1685f066c751b5d8bf9ee0e9c59a85890726560cb10944901d2b9d9f43a70aa6 \
 	"$ROOT/out/D878UV_V4.00_nosnake_base+aprs_rx/D878UV_V4.00_nosnake_base+aprs_rx.bin" "$PY" "$ROOT/patches/modbuild.py" --no-snake aprs_rx
-build "mods: baseline + aprs_rx + scope" 67b196a89d5303ae580c969a8146d01e2913a5deeb65b05b33f54fd56918516e \
+build "mods: baseline + aprs_rx + scope" 793a9c50f6b3d89200199ed5201581af62117535452963c8a2fce3365c154328 \
 	"$ROOT/out/D878UV_V4.00_nosnake_base+aprs_rx+scope/D878UV_V4.00_nosnake_base+aprs_rx+scope.bin" "$PY" "$ROOT/patches/modbuild.py" --no-snake aprs_rx scope
 build "mods: baseline + ais" 14a03c718c26cdd924858b4acd3939d7eaa7c7797b98947af04511664d508dfa \
 	"$ROOT/out/D878UV_V4.00_nosnake_base+ais/D878UV_V4.00_nosnake_base+ais.bin" "$PY" "$ROOT/patches/modbuild.py" --no-snake ais
-build "mods: baseline + tnc + ais + scope (chained hooks)" 18d4bd82341615a44cd48148c879e52bef3844009c57b4a53d423bb422b5f28e \
+build "mods: baseline + tnc + ais + scope (chained hooks)" 1c3563581289b123c7a4c11005cb566e1c93d42b29c6de11b84a834916afe42f \
 	"$ROOT/out/D878UV_V4.00_nosnake_base+tnc+ais+scope/D878UV_V4.00_nosnake_base+tnc+ais+scope.bin" "$PY" "$ROOT/patches/modbuild.py" --no-snake tnc ais scope
 for model in $MODELS; do
 	check "mods $model: tnc ais scope knobmenu fastscan scanstay selfflash (each test emulated on the $model image)" \
