@@ -17,11 +17,12 @@ import struct
 import sys
 import time
 
+import hcfg
 from radio import Radio
 
 IWDG = 0x40003000                               # KR, +4 PR, +8 RLR
 SECONDS = 26                                    # the longest it does: 4096 * 256 / 40 kHz
-OSTIME, INIT_STEPS, SCRATCH = 0x20001328, 0x20001200, 0x20017C00
+OSTIME, INIT_STEPS, SCRATCH = 0x20001328, 0x20001200, hcfg.SCRATCH
 CLOCK_SET, CLOCK_GET, CLOCK_DAY = 0x080623e6, 0x0806226c, 0x20000c92
 
 

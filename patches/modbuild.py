@@ -277,6 +277,9 @@ def main():
             print("%-12s code %#x +%-5d RAM %#x +%-5d%s hooks %s" % (m.NAME, code, len(blob), m_ram, m.RAM,
                   " boot %#x +%d" % (m_boot, boot_len(m)) if boot_len(m) else "",
                   " ".join("%#x" % h["site"] for h in m.HOOKS)))
+            if m_ram_end > hcfg.SCRATCH:
+                print("  note: RAM up to %#x overlaps the SCT tools' scratch (hcfg.SCRATCH %#x): don't use them with this image"
+                      % (m_ram_end, hcfg.SCRATCH))
             code = (code + len(blob) + 15) & ~15
             ram, boot = m_ram_end, m_boot_end
 

@@ -28,7 +28,7 @@ addresses you type yourself must come from notes for the version printed (annota
   tools/sct_peek.py 3f80=00ff       # poke one word, then read it back
 
 Requires: radio idle on standby, the debug-channel firmware (patches/mkpatch_debug.py), and the
-scratch window 0x20017C00 unused. One word per request; keep the radio off TX.
+scratch window hcfg.SCRATCH unused by mods. One word per request; keep the radio off TX.
 -v prints every packet received.
 """
 import re
@@ -36,6 +36,7 @@ import struct
 import sys
 import time
 
+import hcfg
 from radio import Radio
 
 # --- MCU entry points and globals (D878UV V4.00), all also used by tools/sctprobe.py ----------
@@ -47,7 +48,7 @@ BOOT_WRITE   = 0x0808713E        # sct_boot_write_buf(ptr, len): stream raw byte
 SCT_RXBUF    = 0x2000F6A0        # where sct_rx_poll leaves a received packet
 NFIELDS      = 0x2000F8FC        # sct_msg.nfields (cleared so a stray build doesn't leak into ours)
 TX_FLAG      = 0x200001B1        # 1 while the radio is transmitting
-SCRATCH      = 0x20017C00        # our packet staging buffer (declared unused by sctprobe.py)
+SCRATCH      = hcfg.SCRATCH      # our packet staging buffer
 
 PREAMBLE = bytes([0x84, 0xA9, 0x61])   # the MCU's own host-packet framing; chip scans for 0x61
 TYPE_READ = 0x23                       # bit5 (0x20) = read request; low bits are ignored by the chip

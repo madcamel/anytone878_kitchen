@@ -115,6 +115,10 @@ SCT_FW = {
 }
 SCT_FW_CURRENT = "07BA"
 
+# 512 bytes of radio RAM for what the SCT tools and watchdog.py send: the top of the mod RAM pool, above the mods
+# (modbuild.py says so if a build reaches it).
+SCRATCH = 0x20017E00
+
 
 def sct_fw_path(ver=SCT_FW_CURRENT):
     return FW_DIR / SCT_FW[ver]["file"]
