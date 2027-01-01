@@ -38,6 +38,7 @@ _Static_assert(SCOPE_ID <= 0x22 && SCOPE_ID != 0x13 && SCOPE_ID != 0x21, "screen
 #define HOT        8             /* dB over the floor: worth a recheck */
 #define KEEP       7             /* ... still there on the recheck */
 #define GONE       5             /* a listed signal below this has stopped */
+#define WIDE       12            /* steps (150 kHz) in a row off the floor: no signal, but another floor */
 #define NEW_S      2u            /* last heard this many clock seconds ago (1-2 s): another transmission, not a fade */
 #define ROW_MS     600u          /* shortest waterfall row: several passes share one on narrow views */
 #define HOLD_S     30u           /* peak trace; at least two passes */
@@ -47,7 +48,7 @@ _Static_assert(SCOPE_ID <= 0x22 && SCOPE_ID != 0x13 && SCOPE_ID != 0x21, "screen
 #define YIELD      128u          /* steps between one-tick sleeps (the sweep spins, only idle runs below) */
 #define STACK_W    192           /* scan task, 768 B of the boot RAM: the STOP path runs stock chan_apply on it */
 #define POST_BIT   0x40000000u   /* app_event_post bit for "scope changed" */
-#define MAGIC      0x36706353u   /* "Scp6": bump on any struct change (mod RAM survives resets) */
+#define MAGIC      0x37706353u   /* "Scp7": bump on any struct change (mod RAM survives resets) */
 
 #define SP_Y       14u
 #define SP_H       32u
@@ -82,13 +83,16 @@ struct state {
     uint16_t pos, v5a, passes, sec;
     int16_t  fl, fl0;            /* noise floor x8: running, and at the start of the view */
     int8_t   p1, p2;             /* the previous two readings over the floor */
-    uint8_t  prime, fails, lastc, knob_dir, head, nrows, pass_s, rr, bad;
+    uint8_t  prime, fails, lastc, knob_dir, head, nrows, pass_s, rr, full;   /* full: signals the list had no room for: bit 0 in this pass, 1 in the last */
     volatile uint8_t sp_lo, sp_hi, lvl, vol;   /* vol: the volume is shown in the bottom line */
+    uint8_t  base;               /* inside something wide: the floor around it (raw RSSI), else 0. The picture is drawn over it */
     uint8_t  cur[COLS] __attribute__((aligned(4)));   /* dB over the floor + 1, 0 = not measured. While listening: the record */
     struct hit hits[NHITS];      /* f = 0: free. Survives closing the scope */
     struct row wf[WF_ROWS];
     uint16_t shown[10];          /* what each text line shows (hash): 2 bottom lines, 8 list rows. 0 = redraw */
     uint16_t t_key;              /* second of the last key, knob or volume turn */
+    int8_t   run;                /* steps in a row HOT or more above (> 0) or below (< 0) the floor */
+    uint8_t  av;                 /* raw RSSI averaged over the last few steps, 0 = none yet */
 };
 struct boot {                    /* boot RAM: zeroed at every boot, kept while the radio is on */
     uint8_t  hold[COLS], hold_t[COLS];        /* peak trace: dB over the floor, second. Starts afresh with every opening */
@@ -148,11 +152,8 @@ static uint32_t level_of(int32_t o)         /* dB over the floor -> palette; noi
     return v > 15 ? 15 : (uint32_t)v;
 }
 
-static int in_range(const struct hit *h)
-{
-    uint32_t lo = RANGES[S->range].lo, f = hit_f(h);
-    return h->f && f >= lo && f < lo + RANGES[S->range].n * STEP;
-}
+/* What the count, the list and Menu go by: zoomed in, the other signals are kept but out of sight. */
+static int in_view(const struct hit *h) { return h->f && col_of(hit_f(h)) < COLS; }
 
 static struct hit *hit_near(uint32_t f, uint32_t tol)
 {
@@ -165,6 +166,8 @@ static struct hit *hit_near(uint32_t f, uint32_t tol)
 }
 
 /* ---------------- LCD (only from p12 inside scope_render, lcd_bus_sem held) ---------------- */
+/* p12 has 512 bytes of stack, and stock's text drawing takes much of it: every page part keeps its own frame */
+#define OWN_FRAME __attribute__((noinline))
 #define GPIOB_BSRR (*(volatile uint32_t *)0x40010C10)
 #define GPIOB_BRR  (*(volatile uint32_t *)0x40010C14)
 #define GPIOE_ODR  (*(volatile uint32_t *)0x4001180C)
@@ -215,13 +218,12 @@ static char *put_mhz(char *p, uint32_t f, uint32_t dec)   /* f in 10 Hz units */
     return p;
 }
 
-static char *put_age(char *p, const struct hit *h)
+static char *put_age(char *p, const struct hit *h)      /* 99s, 99m, 18h: two digits, for the width */
 {
     uint32_t s = (S->sec - h->last) & 0xFFFF;
-    if (h->on) return put_s(p, "on air");
-    if (s < 100) { p = put_u(p, s); return put_s(p, "s ago"); }
-    p = put_u(p, s / 60);
-    return put_s(p, "m ago");
+    p = put_u(p, s < 100 ? s : s < 6000 ? s / 60 : s / 3600);
+    *p++ = s < 100 ? 's' : s < 6000 ? 'm' : 'h';
+    return p;
 }
 
 static void text(uint32_t slot, uint32_t y, const char *s, uint32_t color)   /* one 12 px line, 21 characters or so */
@@ -244,12 +246,13 @@ static void text(uint32_t slot, uint32_t y, const char *s, uint32_t color)   /* 
     }
     ui_fg_color = (uint16_t)color;
     ui_bg_color = 0;
-    lcd_text_centered(0, COLS - 1, (int)y, 12, s, 0);
+    if (w <= COLS)                                /* stock draws a wider one 12 px lower, past the edge in the last row */
+        lcd_text_centered(0, COLS - 1, (int)y, 12, s, 0);
     ui_fg_color = fg;
     ui_bg_color = bg;
 }
 
-static void draw_header(void)
+static OWN_FRAME void draw_header(void)
 {
     char b[32], *p = put_s(b, RANGES[S->range].name);
     uint32_t lo = view_lo();
@@ -260,7 +263,7 @@ static void draw_header(void)
     text(~0u, 0, b, 0xFFFF);
 }
 
-static void draw_lines(void)                /* cursor / listening line, then the signal under it */
+static OWN_FRAME void draw_lines(void)                /* cursor / listening line, then the signal under it */
 {
     char b[32], *p = b;
     int listening = S->state == ST_LISTEN;
@@ -283,13 +286,14 @@ static void draw_lines(void)                /* cursor / listening line, then the
     } else if (listening) p = put_s(p, "#:scan  P2:VFO");
     else if (h) {
         p = put_s(p, h->lock ? "ignored x" : "heard x"); p = put_u(p, h->cnt);
-        *p++ = ' '; *p++ = ' '; p = put_age(p, h);
+        *p++ = ' '; *p++ = ' '; if (h->on) p = put_s(p, h->lock ? "now" : "on air");
+        else { p = put_age(p, h); if (!h->lock) p = put_s(p, " ago"); }
     } else {
         uint32_t n = 0;
-        for (uint32_t i = 0; i < NHITS; i++) n += in_range(&S->hits[i]) && !S->hits[i].lock;
+        for (uint32_t i = 0; i < NHITS; i++) n += in_view(&S->hits[i]) && !S->hits[i].lock;
         p = put_u(p, n);
-        p = put_s(p, " heard");
-        if (n) p = put_s(p, "  Menu:next");
+        p = put_s(p, S->full ? "+ heard, zoom in" : " heard");
+        if (n && !S->full) p = put_s(p, "  Menu:next");
     }
     *p = 0;
     text(1, TX2_Y, b, h && h->on ? 0x07E0 : 0xC618);
@@ -298,7 +302,7 @@ static void draw_lines(void)                /* cursor / listening line, then the
 /* a quarter of the way to white: 565 colour seen through the glass */
 static uint32_t tint(uint32_t c) { return c - (c >> 2 & 0x39E7u) + 0x39E7u; }
 
-static void draw_cols(uint32_t c0, uint32_t c1)
+static OWN_FRAME void draw_cols(uint32_t c0, uint32_t c1)
 {
     uint8_t mark[COLS / 4];                 /* 2 bits per column: 1 = signal listed here, 3 = on the air */
     uint32_t cc = col_of(S->cursor), hs = S->pass_s * 2u, live = S->state == ST_RUN;
@@ -338,7 +342,7 @@ static void draw_cols(uint32_t c0, uint32_t c1)
 /* 3x5 digits, 5 bits per column, top = bit 0 */
 static const uint16_t DIG[10] = { 0x7E3F, 0x43F2, 0x5EBD, 0x7EB5, 0x7C87, 0x76B7, 0x76BF, 0x1F21, 0x7EBF, 0x7EB7 };
 
-static void draw_scale(void)                /* ticks and MHz labels */
+static OWN_FRAME void draw_scale(void)                /* ticks and MHz labels */
 {
     static const uint32_t T[] = { 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 5000000 };
     uint8_t m[COLS];
@@ -382,7 +386,7 @@ static int32_t row_level(const struct row *r, uint32_t c)
     return v;
 }
 
-static void draw_waterfall(uint32_t c0, uint32_t c1, uint32_t rows)
+static OWN_FRAME void draw_waterfall(uint32_t c0, uint32_t c1, uint32_t rows)
 {
     px_begin(c0, WF_Y, c1, WF_Y + rows * 2 - 1);
     for (uint32_t c = c0; c <= c1; c++)
@@ -400,7 +404,7 @@ static uint32_t sorted(uint8_t *ix)
     uint32_t n = 0;
     for (uint32_t i = 0; i < NHITS; i++) {
         const struct hit *h = &S->hits[i];
-        if (!in_range(h)) continue;
+        if (!in_view(h)) continue;
         uint32_t k = h->lock ? 0x20000u : h->on ? 0 : 1 + ((S->sec - h->last) & 0xFFFF), j = n++;
         for (; j; j--) {
             const struct hit *g = &S->hits[ix[j - 1]];
@@ -413,7 +417,7 @@ static uint32_t sorted(uint8_t *ix)
     return n;
 }
 
-static void draw_list(void)
+static OWN_FRAME void draw_list(void)
 {
     uint8_t ix[NHITS];
     uint32_t n = sorted(ix), sel = 0, top;
@@ -425,8 +429,11 @@ static void draw_list(void)
         const struct hit *h = top + r < n ? &S->hits[ix[top + r]] : 0;
         if (h) {
             p = put_mhz(p, hit_f(h), 4);
-            p = put_s(p, " +"); p = put_u(p, h->on ? h->now : h->peak);
-            *p++ = ' '; p = h->lock ? put_s(p, "ignored") : put_age(p, h);
+            if (h->lock) p = put_s(p, "  ignored");      /* with the level it would be too wide */
+            else {
+                p = put_s(p, " +"); p = put_u(p, h->on ? h->now : h->peak);
+                *p++ = ' '; p = h->on ? put_s(p, "now") : put_age(p, h);
+            }
         } else if (!n && r == 3) p = put_s(p, "nothing heard yet");
         *p = 0;
         text(2 + r, 16 + r * 13, b, h == cur && h ? 0xFFE0 : h && h->lock ? 0x7BEF : h && h->on ? 0x07E0 : 0xFFFF);
@@ -666,12 +673,37 @@ static uint32_t centre(uint32_t f, uint32_t fl)
     return f;
 }
 
+/* Room on the list for a signal o dB strong: a free place, else the longest silent, those outside the view first. What
+ * was heard in the last two passes stays, or a crowded band would push its signals off and measure them anew all the
+ * time; only a clearly stronger signal takes the place of the weakest. 0 = no room. */
+static struct hit *slot(int32_t o)
+{
+    struct hit *old = 0, *weak = 0, *cur = hit_near(S->cursor, STEP / 2);
+    uint32_t keep = S->pass_s ? S->pass_s * 2u + 2 : 255, age = 0;
+    for (struct hit *k = S->hits; k < S->hits + NHITS; k++) {
+        if (!k->f) return k;
+        if (k->lock || k == cur) continue;
+        uint32_t a = (S->sec - k->last) & 0xFFFF;
+        if (col_of(hit_f(k)) >= COLS) a += 0x10000;
+        else if (k->on || a <= keep) {
+            if (!weak || k->peak < weak->peak) weak = k;
+            continue;
+        }
+        if (!old || a > age) { old = k; age = a; }
+    }
+    if (old) return old;
+    if (weak && o >= (int32_t)weak->peak + 4) return weak;
+    S->full |= 1;
+    return 0;
+}
+
 /* a local maximum of the sweep at step i, o dB over the floor */
 static void candidate(uint32_t i, int32_t o)
 {
     uint32_t f = S->blo + i * STEP, fl = (uint32_t)S->fl >> 3, m;
     struct hit *h = hit_near(f, 800);
     if (h) { hit_seen(h, o); return; }
+    if (!slot(o)) return;                         /* before the slow part */
     m = measure(f, SLOW_US);
     if (m < fl + KEEP) return;
     if (over(m, fl) > o) o = over(m, fl);
@@ -679,10 +711,7 @@ static void candidate(uint32_t i, int32_t o)
     if (g) f = g;
     h = hit_near(f, 500);                         /* the edge of a neighbour that is listed already */
     if (h) { hit_seen(h, o); return; }
-    for (struct hit *k = S->hits; k < S->hits + NHITS; k++) {   /* a free slot, else the longest silent */
-        if (!k->f) { h = k; break; }
-        if (!k->lock && !k->on && (!h || ((S->sec - k->last) & 0xFFFF) > ((S->sec - h->last) & 0xFFFF))) h = k;
-    }
+    h = slot(o);
     if (!h) return;
     h->f = (f + 125) / 250;
     h->cnt = 0; h->peak = 0; h->lock = 0; h->on = 0;
@@ -709,6 +738,29 @@ static void revisit(void)
     }
 }
 
+/* Reading v of step i. Something wider than any radio signal, such as a 6 MHz TV channel, is another noise floor: go
+ * there at once, and back down behind it; the picture still shows it over the floor around it. At the tracker's 1/8 dB
+ * per step it takes 3 MHz, full of false signals on the way up and deaf on the way down. */
+static void wide(uint32_t i, uint32_t v)
+{
+    int32_t d = (int32_t)v * 8 - S->fl, r = S->run;
+    S->av = (uint8_t)(S->av ? (S->av * 3u + v + 2) / 4 : v);
+    if (d >= HOT * 8) r = r < 0 ? 1 : r + 1;
+    else if (d <= -HOT * 8) r = r > 0 ? -1 : r - 1;
+    else r = r > 1 ? r - 2 : r < -1 ? r + 2 : 0;  /* a dip or two doesn't end it */
+    if (r >= WIDE || r <= -WIDE) {
+        uint32_t f = S->blo + i * STEP;
+        for (struct hit *h = S->hits; r > 0 && h < S->hits + NHITS; h++)    /* what its edge just put on the list */
+            if (h->cnt == 1 && !h->lock && hit_f(h) <= f + STEP && hit_f(h) + (WIDE + 4) * STEP > f) { h->f = 0; S->dirty |= D_TEXT; }
+        if (r > 0 && !S->base) S->base = (uint8_t)(S->fl >> 3);
+        S->fl = (int16_t)(S->av * 8);
+        S->p1 = S->p2 = 0;
+        r = 0;
+    }
+    if (S->fl >> 3 <= S->base + 3) S->base = 0;   /* out of it */
+    S->run = (int8_t)r;
+}
+
 /* One step of the sweep (exported for the emulation test). */
 void scope_scan_step(void)
 {
@@ -720,7 +772,7 @@ void scope_scan_step(void)
     if (g != S->row_gen) {                        /* new view */
         S->row_gen = g;
         S->pos = 0; S->prime = 0; S->fl = 0; S->fails = 0;
-        S->p1 = S->p2 = 0; S->lastc = 0xFF; S->pass_s = 0;
+        S->p1 = S->p2 = 0; S->lastc = 0xFF; S->pass_s = 0; S->run = 0; S->av = S->base = S->full = 0;
         S->t_pass = OSTime;
         new_row();
     }
@@ -744,11 +796,12 @@ void scope_scan_step(void)
     S->fails = 0;
     int32_t o = 0;
     if (v) {
+        wide(i, v);
         o = over(v, (uint32_t)S->fl >> 3);
         S->fl = (int16_t)(S->fl + (v * 8 > (uint32_t)S->fl ? FL_UP : -FL_UP));
         if (S->pos == FL_AT) S->fl0 = S->fl;      /* where the next pass starts */
-        paint(i, o, 1);
-    } else S->bad++;
+        paint(i, S->base ? over(v, S->base) : o, 1);
+    }
     if (S->pos && S->p1 >= HOT && S->p1 >= S->p2 && S->p1 > o)
         candidate(i - 1, S->p1);
     if (S->pos) {                                 /* a listed signal whose step has just gone by quietly */
@@ -767,7 +820,8 @@ void scope_scan_step(void)
         uint32_t dt = OSTime - S->t_pass;
         S->pass_s = (uint8_t)(dt > 20000 ? 100 : (dt + 199) / 200);
         S->t_pass = OSTime;
-        S->pos = 0; S->p1 = S->p2 = 0; S->lastc = 0xFF; S->passes++;
+        S->pos = 0; S->p1 = S->p2 = 0; S->lastc = 0xFF; S->passes++; S->run = 0; S->av = S->base = 0;
+        S->full = (uint8_t)((S->full & 1) << 1);
         S->fl = S->fl0;
         if ((OSTime - S->t_row) * 5 >= ROW_MS) new_row();
     }
@@ -1075,7 +1129,6 @@ static void next_hit(int up)
         if (!best) return;
     }
     S->cursor = best;
-    if (col_of(best) >= COLS) rezoom(S->level);
 }
 
 static void zoom(int in)                          /* stops at both ends: a press too many mustn't listen or leave */

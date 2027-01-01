@@ -2,6 +2,7 @@
 waterfall. PF key function 55 "Predicting" opens it. Keys: scope.c; how and why: OVERVIEW.md."""
 import os
 import struct
+import sys
 
 from unicorn import UC_HOOK_MEM_WRITE
 from unicorn.arm_const import UC_ARM_REG_SP
@@ -36,7 +37,8 @@ HOOKS = [
 # struct state offsets (pinned by _Static_assert in scope.c; hwtest.py and scopeview.py read them too)
 O_STATE, O_DIRTY, O_STANDBY, O_ACQ, O_RANGE, O_LEVEL, O_LIST = 4, 5, 6, 7, 8, 9, 10
 O_FL0 = 70
-O_GEN, O_VS, O_VN, O_CURSOR, O_POS, O_PASSES = 16, 24, 26, 28, 60, 64
+O_GEN, O_VS, O_VN, O_CURSOR, O_POS, O_PASSES, O_SEC = 16, 24, 26, 28, 60, 64, 66
+TEXT_STACK = 48 + 64 + 20 + 8    # bytes lcd_text_centered needs: its frame and those of the glyph functions below it
 O_CUR, O_HEAD, O_HITS, O_WF = 88, 78, 248, 568
 B_HOLD, B_STK, STACK = 0, 320, 768  # struct boot: hold[], hold_t[], the stack
 NHITS, WF_ROWS = 40, 24
@@ -111,7 +113,9 @@ def test(e, m, fw):
     log = {k: [] for k in ("ukh", "render", "ptt", "wake", "post", "text", "reload", "apply", "cmd", "task", "dly", "vhf",
                            "uhf", "sem", "pwm", "vm", "prof", "word", "sel")}
     chip = dict(word=0, wrong=0, regs={0x30: 0x7026, 0x5A: 0x0CDD, 0x33: 0x4495})
+    deep = []                                            # stack pointer at every text drawn
     texts = set()                                        # every (font height, text) drawn, checked for width at the end
+    tv = []                                              # [first, last, dB]: a block of raised noise
     air = {}                                             # carriers: frequency (10 Hz units) -> dB over the floor
     floor = lambda f: 30 + (f - BLO(f)) // 1000000       # tilted 1 dB per 10 MHz
     noise = [0, 2, -1, 1, 3, -2, 0, -1, 1, -3, 2, 0]
@@ -121,6 +125,7 @@ def test(e, m, fw):
         f = chip["word"] * 100 / 16
         nn[0] += 1
         v = max([noise[nn[0] // 3 % 12]] + [a - response(f - c) for c, a in air.items()])
+        if tv and tv[0] <= f <= tv[1]: v = max(v, tv[2] + 2 * noise[nn[0] // 3 * 5 % 12])
         return int(round(floor(int(f)) + v))
 
     def rd(e):
@@ -200,7 +205,7 @@ def test(e, m, fw):
                   ("ui_key_handler", lambda e: log["ukh"].append(1)), ("ui_render", lambda e: log["render"].append(1)),
                   ("ptt_press", lambda e: log["ptt"].append((e.r8(S + O_STATE), e.r32(fw["cur_chan_rec"])))),
                   ("ui_activity_wake", lambda e: log["wake"].append(1)), ("app_event_post", lambda e: log["post"].append(e.arg(0))),
-                  ("lcd_text_centered", lambda e: (log["text"].append((e.arg(2), e.arg(3), cstr(e.r32(e.u.reg_read(UC_ARM_REG_SP))))), texts.add(log["text"][-1][1:]))[1]),
+                  ("lcd_text_centered", lambda e: (deep.append(e.u.reg_read(UC_ARM_REG_SP)), log["text"].append((e.arg(2), e.arg(3), cstr(e.r32(e.u.reg_read(UC_ARM_REG_SP))))), texts.add(log["text"][-1][1:]))[2]),
                   ("lcd_set_window", window), ("lcd_write_cmd", lambda e: None),
                   ("sides_reload_freqs", reload), ("chan_apply", lambda e: log["apply"].append(e.r32(fw["cur_chan_rec"]))),
                   ("rf_cmd_post", lambda e: log["cmd"].append(e.arg(0))), ("OSTaskCreate", task), ("OSTimeDly", dly),
@@ -234,7 +239,9 @@ def test(e, m, fw):
     def render(full=True):
         log["text"].clear()
         if full: e.w32(fw["disp_dirty_bits"], 0x80000000)
-        call("scope_render")
+        deep.clear(); call("scope_render"); top = sys.modules[type(e).__module__].SP
+        # p12 has 512 bytes: 16 for its loop, 64 for a task switch, TEXT_STACK for stock's text drawing
+        assert not deep or top - min(deep) <= 512 - 16 - 64 - TEXT_STACK, "p12's stack: %d bytes" % (top - min(deep))
         assert sum(log["sem"]) == 0, "semaphore unbalanced"
         return [t for _, _, t in log["text"]]
 
@@ -407,6 +414,18 @@ def test(e, m, fw):
     key(P2)
     assert view()[1] == 80 and view()[0] <= 14552000 < view()[0] + 100000 and cursor() == 14552000, view()
     assert e.read(S + O_WF, 84 * WF_ROWS) == wf0, "zoom touched the waterfall"
+    one = lambda f: [h for h in listed() if h["f"] == f][0]
+    # zoomed in, the count, the list and Menu know only what is in view; the others are kept for zooming out
+    e.w32(S + O_CURSOR, 14530000); vw = view(); assert len(listed()) == 4 and any(t.startswith("1 heard") for t in render()), log["text"]
+    key(MENU); assert cursor() == 14552000; key(MENU); assert cursor() == 14552000 and view() == vw, "Menu left the view"
+    key(STAR); t = render(); assert sum(" +" in x and "." in x for x in t) == 1 and any(x.startswith("145.5200") for x in t), t
+    key(KNOB_CW); assert cursor() == 14552000 and view() == vw; key(STAR)
+    air[14530000] = 25; passes(3); e.w32(S + O_CURSOR, 14520000)
+    assert any(t.startswith("2 heard") for t in render()), "a new signal in the zoom isn't counted: %s" % log["text"]
+    key(MENU); assert cursor() == 14530000; key(P1); passes(1); e.w32(S + O_CURSOR, 14420000)
+    assert len(listed()) == 5 and any(t.startswith("5 heard") for t in render()), log["text"]
+    del air[14530000]; e.write(S + O_HITS + 8 * one(14530000)["i"], bytes(8))
+    e.w32(S + O_CURSOR, 14552000); key(P2)
     assert e.r8(m["boot_ram"] + B_HOLD + col(14552000)) >= 8, "peaks lost in the zoom"
     near = {col(h["f"]) for h in listed()}
     slab = [c for c in range(160) if e.r8(m["boot_ram"] + B_HOLD + c) and c not in near]
@@ -417,7 +436,6 @@ def test(e, m, fw):
     passes(8); render(); shot("2_zoom")
     assert fb[col(14552000), 56] not in (0, 0x18C3)
     # a fade shorter than a second: off and on again, but the same transmission
-    one = lambda f: [h for h in listed() if h["f"] == f][0]
     n = one(14552000)["cnt"]; a = air.pop(14552000); passes(2); assert not one(14552000)["on"]
     air[14552000] = a; passes(2)
     assert one(14552000)["on"] and one(14552000)["cnt"] == n, "a short fade is not another transmission"
@@ -459,7 +477,7 @@ def test(e, m, fw):
     # 7. the list: on the air first, then most recent; its selection is the cursor; long Menu forgets everything
     for _ in range(3000): call("scope_scan_step")
     key(STAR); t = render(); shot("4_list")
-    assert t[1].startswith("462.5625 +") and t[1].endswith("on air") and t[2].startswith("460.1750 +") and "ago" in t[2], t
+    assert t[1].startswith("462.5625 +") and t[1].endswith("now") and t[2].startswith("460.1750 +") and t[2][-1] in "smh", t
     key(STAR); render(); shot("5_ups")
 
     DWT = 0xE0001004
@@ -584,6 +602,51 @@ def test(e, m, fw):
     assert len(L) == 40 and 14700000 in L and 14402500 in L
     key(MENU, 1); assert not listed()
 
+    # more than it holds all on the air: it says so, keeps the strong ones, measures none over and over, and zooming in helps
+    reopen(14552000); key(MENU, 1); weak = [14407500 + 5000 * i for i in range(50)]; strong = [14670000 + 10000 * i for i in range(12)]
+    air.update({f: 14 for f in weak}); air.update({f: 30 for f in strong}); passes(6); e.w32(S + O_CURSOR, 14790000)
+    L = [h["f"] for h in listed()]; a = passes(4) / 4
+    assert len(L) == 40 and all(min(abs(f - q) for f in L) <= 500 for q in strong), "strong signals not on the full list: %s" % L
+    assert L == [h["f"] for h in listed()] and a < 320 * 1.15, "a full list keeps changing: %.0f readings a pass" % a
+    assert any("40+ heard, zoom in" in t for t in render()), log["text"]
+    e.w32(S + O_CURSOR, 14630000); key(P2); passes(5); lo, n = view(); L = [h["f"] for h in listed()]
+    seen = [q for q in weak + strong if lo + 2500 < q < lo + n * 1250 - 2500]
+    assert len(seen) > 8 and all(min(abs(f - q) for f in L) <= 500 for q in seen), "zoomed in, but still missing: %s" % seen
+    assert not any("zoom in" in t for t in render()), log["text"]
+    air.clear(); reopen(14552000); key(MENU, 1)
+
+    # a strong TV channel (6 MHz wide, in the 220 range) is no signal: nothing of it on the list, hardly any time lost,
+    # and a signal close above, below or strong enough inside it is found
+    air.clear(); tv[:] = [21000000, 21600000, 20]; reopen(14552000)
+    while e.r8(S + O_RANGE) != [x[0] for x in RANGES].index("220"): key(UP)
+    key(MENU, 1); passes(1); quiet = [20980000, 21640000, 21300000]; air.update({quiet[0]: 20, quiet[1]: 20, quiet[2]: 38})
+    n = passes(3) / 3; L = [h["f"] for h in listed()]
+    fake = [f for f in L if min(abs(f - q) for q in quiet) > 500]
+    assert all(min(abs(f - q) for f in L) <= 500 for q in quiet), "signals beside the TV channel missed: %s" % L
+    assert len(fake) <= 2 and n < 6880 * 1.1, "TV channel taken for signals: %d listed, %.0f readings a pass" % (len(fake), n)
+    c0, c1 = (((f - 20000000) // 1250) * 160 // 6880 for f in (21010000, 21590000))     # ... and the whole block shows
+    cur = [x - 1 for x in e.read(S + O_CUR, 160)]
+    assert min(cur[c0 + 1:c1]) >= 12 and max(cur[c1 + 8:c1 + 40]) < 8, "TV channel not drawn as a block: %s" % cur[c0 - 3:c1 + 12]
+    # ... it goes off in the middle of the sweep over it, and comes back: what is above it is found, no false signals
+    air.clear(); air[21400000] = 20; key(MENU, 1); passes(1); key(MENU, 1)
+    while e.r16(S + O_POS) < (21300000 - 20000000) // 1250: call("scope_scan_step")
+    off = list(tv); tv.clear(); passes(1)
+    L = [h["f"] for h in listed()]; assert any(abs(f - 21400000) <= 500 for f in L) and len(L) <= 3, "block gone: %s" % L
+    air.clear(); key(MENU, 1)
+    while e.r16(S + O_POS) < (21300000 - 20000000) // 1250: call("scope_scan_step")
+    tv[:] = off; passes(1); assert len(listed()) <= 2, "block back: %s" % listed()
+    tv.clear(); air.clear(); reopen(14552000)
+
+    # the widest list rows there can be (their width is checked at the end): every age, a three-digit age, ignored, on air
+    while e.r8(S + O_RANGE) != [x[0] for x in RANGES].index("70CM"): key(UP)
+    sec = e.r16(S + O_SEC); ages = [(s, 0, 0) for s in (99, 100, 5999, 6000, 65000)] + [(0, 1, 0), (0, 0, 1)]
+    e.write(S + O_HITS, b"".join(struct.pack("<IHBB", 44444400 // 250 + 4 * i | 127 << 18 | 44 << 25 | lock << 31, sec - a & 0xFFFF, on | 44 << 1, 30)
+                                 for i, (a, lock, on) in enumerate(ages)) + bytes(8 * (NHITS - len(ages))))
+    key(STAR); t = render(); rows = [x.split(" ", 1)[1] for x in t[1:8]]; key(STAR)
+    assert rows == ["+44 now", "+44 99s", "+44 1m", "+44 99m", "+44 1h", "+44 18h", " ignored"], t
+    texts |= {(12, "444.4444 +44 %s" % a) for a in ("44s", "99s", "44m", "99m", "44h", "now")}
+    e.write(S + O_HITS, bytes(8 * NHITS)); reopen(14552000)
+
     # 12. a pending task-side exit: the next key restores; stock takes the screen: the task restores, no forced standby
     e.w8(S + O_STATE, ST_STOP); e.w8(S + O_STANDBY, 1); key(KNOB_CW)
     assert st() == ST_IDLE and e.r8(fw["screen_id"]) == 0
@@ -604,7 +667,8 @@ def test(e, m, fw):
             if view()[1] == 80: break
             key(P2)
     # 14. every text fits the screen in the stock fonts (one pixel too wide and stock draws nothing), worst cases included
-    texts |= {(h, t) for h in (12,) for t in ("40 heard  Menu:next", "heard x127  99m ago")}
+    texts |= {(h, t) for h in (12,) for t in ("40 heard  Menu:next", "40+ heard, zoom in", "heard x127  99m ago", "heard x127  on air",
+                                           "ignored x127  99m", "ignored x127  now", "444.4444  +44dB", "444.4444  RSSI 144")}
     wide = []
     for h, t in sorted(texts):
         e.write(S + O_CUR, t.encode() + b"\0")

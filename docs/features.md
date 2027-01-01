@@ -23,9 +23,9 @@ the frequency under the cursor (a magenta line in a strip of smoked glass), its 
 | Key | Scanning | Listening |
 |---|---|---|
 | Knob | move the cursor, faster if you spin it; lands on the signal in that column | 2.5 kHz up/down, faster if you spin it; stops at signals it has heard (keep spinning to go past) |
-| Menu | jump to the next signal; hold = forget all signals | next signal |
+| Menu | jump to the next signal in view; hold = forget all signals, also those out of view | next signal |
 | # | listen to the signal under the cursor | back to scanning |
-| * | signal list, on the air and most recent first | |
+| * | list of the signals in view, on the air and most recent first | |
 | 0 | ignore this signal, or stop ignoring it | |
 | Up / Down | change the range | other signal |
 | P2 | zoom in, 1 MHz at the closest | put it in the VFO and leave |
@@ -48,15 +48,19 @@ It opens on the narrowest range that holds your frequency:
 
 - **To catch short transmissions, use a small range or zoom in.** With a pass of 1.3 s, all test transmissions of half a
   second were caught, and about half of those of 0.2 s. A signal heard lately is also looked at in between.
-- Zooming keeps the signals, the peaks and the waterfall.
+- Zoomed in, the count, the list and Menu cover only what is in view, and those signals come first when the list is full.
+  The others are kept for when you zoom out, and so are the peaks and the waterfall.
 - Listening is plain narrow FM without tones, so not digital. The sweep stands still meanwhile.
 - Left alone for 10 minutes it closes, because the radio can't save power while it is open. It stays open while you
   listen to something. The signals it heard are kept.
 - **PTT does nothing in the scope.** Leave first, or press P2 while listening to take the frequency to the VFO.
 - **It won't open while AIS is receiving or TNC mode is on** ("AIS is on: no scope"): change the channel or switch TNC
   off first. APRS isn't received while the scope is open.
-- The list holds 40 signals until you switch the radio off; when full, the one silent longest goes. Some entries are
-  the radio hearing itself: steady weak carriers on round frequencies such as 150.0 MHz. Ignore those with 0.
+- The list holds 40 signals until you switch the radio off; when full, the one silent longest goes. With more than 40
+  at once in view, the bottom line says "40+ heard, zoom in": it then lists the strongest and still draws the rest.
+- Something very wide, such as a TV channel, shows as a block but isn't listed as signals.
+- Some entries are the radio hearing itself: steady weak carriers on round frequencies such as 150.0 MHz. Ignore those
+  with 0.
 
 Leave without tuning and the radio is exactly as you left it. It measures one 12.5 kHz step at a time, so it's never going to be an SDR.
 
