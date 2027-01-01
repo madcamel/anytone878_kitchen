@@ -126,7 +126,9 @@ tool refuses one that would touch it, so a failed update should be repeatable (n
 - **Boot-loader records**: code and data memory, at reset. The MCU supplies the loader's first 1024
   words at every boot, so a modified loader loads the stock app from flash, adds our code, then starts
   the app. This works on hardware with 07BA (`tools/sct_run.py`, `INTERFACE.md` §6): the chip boots normally,
-  runs our code when the MCU calls it, and nothing is written to flash.
+  runs our code when the MCU calls it, and nothing is written to flash. Keying the radio after such a reboot hangs
+  the MCU, with the stock loader too. The mod `novoiceid` puts a patched loader in the MCU image instead, so the
+  chip gets it at every normal boot; that transmits fine.
 - **From the running app**: `ram_write_words` (2a4e) writes code RAM when its last argument is 0. It
   sets `%smode` bit 4, which sends the stores to code memory; the vocoder overlay loader uses it every
   time it runs. Nothing exposes it to the MCU; `code_write` in `tools/sct_ram.s` is our equivalent, so

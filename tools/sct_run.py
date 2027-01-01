@@ -9,7 +9,8 @@ written to the radio's or the chip's flash; switching the radio off and on bring
   sct_run.py try [--stock]     boot and check under tools/watchdog.py: the radio power cycles itself afterwards
   sct_run.py call FN [ARG..]   call code at FN (hex, or a name) with up to 3 register arguments and a stack one
 
-Needs the debug channel and a radio on standby. Never transmits. How it works: docs/sct3258/INTERFACE.md section 7."""
+Needs the debug channel and a radio on standby. Never transmits, and don't key the radio after `boot`: the MCU hangs,
+with the stock loader too, until it is power cycled. Restart it first (tools/watchdog.py restart). How it works: docs/sct3258/INTERFACE.md section 7."""
 import binascii
 import random
 import struct

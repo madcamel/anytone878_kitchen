@@ -41,7 +41,7 @@ set it off; 2 wrong frames, the other side's sequence and speech frames don't.
   frame are inverted before decoding, which garbles the audio. Voice from other chips is untouched.
 - With AMBE FEC on, the copy of the frame sent to the host is taken before this check. With FEC off it is taken after.
 
-Checked: disassembly and decompile.
+Checked: disassembly and decompile; the sending side also on air. The mod `novoiceid` removes the sending side.
 
 ### Everything that reads received voice frames
 

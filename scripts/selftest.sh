@@ -73,8 +73,8 @@ for model in $MODELS; do
 		"$PY" -I "$ROOT/patches/modbuild.py" --model $model tnc ais scope knobmenu fastscan scanstay selfflash
 done
 for model in $MODELS; do
-	check "mods $model: the same with dmrmodem, finevol and volts" \
-		"$PY" -I "$ROOT/patches/modbuild.py" --model $model tnc ais scope knobmenu fastscan scanstay dmrmodem finevol volts selfflash
+	check "mods $model: the same with dmrmodem, finevol, volts and novoiceid" \
+		"$PY" -I "$ROOT/patches/modbuild.py" --model $model tnc ais scope knobmenu fastscan scanstay dmrmodem finevol volts novoiceid selfflash
 done
 check "snake: a whole board played to the end (without any other mod)" \
 	env D878_SNAKE_FULL=1 "$PY" "$ROOT/patches/modbuild.py" snake
