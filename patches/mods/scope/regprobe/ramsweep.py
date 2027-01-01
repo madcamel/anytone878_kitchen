@@ -35,7 +35,7 @@ class Sw:
     def __init__(s):
         c=code(); s.g=P.Rig(); s.r=s.g.r; m=s.r.mods()
         global PA,CA,OA
-        PA=(max(x['ram']+x['ram_len'] for x in m.values())+15)&~15; CA=PA+64; s.st=m['scope']['ram']; OA=s.st+888   # O_WF
+        PA=(max(x['ram']+x['ram_len'] for x in m.values())+15)&~15; CA=PA+64; s.st=m['scope']['ram']; OA=s.st+568   # O_WF
         assert CA+len(c)<=0x20018000, 'no free RAM: build fewer mods'
         assert s.r.peek(s.st+4,1)[0]==0 and s.r.peek(0x20000951,1)[0]==0, 'close the scope first'
         s.r.poke(CA,c); assert b''.join(s.r.peek(CA+i,min(128,len(c)-i)) for i in range(0,len(c),128))==c

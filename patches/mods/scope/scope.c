@@ -45,9 +45,9 @@ _Static_assert(SCOPE_ID <= 0x22 && SCOPE_ID != 0x13 && SCOPE_ID != 0x21, "screen
 #define REVISIT    16u           /* every so many steps, look at a recently heard signal */
 #define LIVE       16u           /* steps between live screen updates */
 #define YIELD      128u          /* steps between one-tick sleeps (the sweep spins, only idle runs below) */
-#define STACK_W    288           /* scan task, 1152 B boot RAM: the STOP path runs stock chan_apply on it */
+#define STACK_W    192           /* scan task, 768 B of the boot RAM: the STOP path runs stock chan_apply on it */
 #define POST_BIT   0x40000000u   /* app_event_post bit for "scope changed" */
-#define MAGIC      0x35706353u   /* "Scp5": bump on any struct change (mod RAM survives resets) */
+#define MAGIC      0x36706353u   /* "Scp6": bump on any struct change (mod RAM survives resets) */
 
 #define SP_Y       14u
 #define SP_H       32u
@@ -85,22 +85,25 @@ struct state {
     uint8_t  prime, fails, lastc, knob_dir, head, nrows, pass_s, rr, bad;
     volatile uint8_t sp_lo, sp_hi, lvl, vol;   /* vol: the volume is shown in the bottom line */
     uint8_t  cur[COLS] __attribute__((aligned(4)));   /* dB over the floor + 1, 0 = not measured. While listening: the record */
-    uint8_t  hold[COLS], hold_t[COLS];
     struct hit hits[NHITS];      /* f = 0: free. Survives closing the scope */
     struct row wf[WF_ROWS];
     uint16_t shown[10];          /* what each text line shows (hash): 2 bottom lines, 8 list rows. 0 = redraw */
     uint16_t t_key;              /* second of the last key, knob or volume turn */
 };
+struct boot {                    /* boot RAM: zeroed at every boot, kept while the radio is on */
+    uint8_t  hold[COLS], hold_t[COLS];        /* peak trace: dB over the floor, second. Starts afresh with every opening */
+    uint32_t stk[STACK_W];       /* last: an overflow would run into the peak trace, not into stock data */
+};
 #define S ((struct state *)MOD_RAM)
-#define STK ((uint32_t *)MOD_BOOT_RAM)
-_Static_assert(STACK_W * 4 <= MOD_BOOT_RAM_SIZE, "scan stack doesn't fit the boot-RAM slice");
+#define B ((struct boot *)MOD_BOOT_RAM)
+_Static_assert(sizeof(struct boot) <= MOD_BOOT_RAM_SIZE, "struct boot doesn't fit the boot-RAM slice");
 _Static_assert(sizeof(struct state) <= MOD_RAM_SIZE, "struct state doesn't fit the RAM slice");
 _Static_assert(sizeof(struct hit) == 8 && sizeof(struct row) == 84, "packing");
 /* layout pinned for mod.py and the host tools, which read the state by offset */
 _Static_assert(__builtin_offsetof(struct state, gen) == 16 && __builtin_offsetof(struct state, vs) == 24 &&
                __builtin_offsetof(struct state, cursor) == 28 && __builtin_offsetof(struct state, pos) == 60 &&
-               __builtin_offsetof(struct state, cur) == 88 && __builtin_offsetof(struct state, hits) == 568 &&
-               __builtin_offsetof(struct state, wf) == 888, "struct state layout changed: update mod.py");
+               __builtin_offsetof(struct state, cur) == 88 && __builtin_offsetof(struct state, hits) == 248 &&
+               __builtin_offsetof(struct state, wf) == 568 && __builtin_offsetof(struct boot, stk) == 320, "struct layout changed: update mod.py");
 
 static const struct { char name[8]; uint32_t lo; uint16_t n; } RANGES[] = {
     { "VHF",     13100000u, 3760 }, { "2M",   14400000u, 320 }, { "PS-V", 15000000u, 960 },
@@ -307,9 +310,9 @@ static void draw_cols(uint32_t c0, uint32_t c1)
     }
     px_begin(c0, SP_Y, c1, SP_Y + SP_H - 1);
     for (uint32_t c = c0; c <= c1; c++) {
-        int32_t o = live && S->cur[c] ? S->cur[c] - 1 : 0, k = S->hold[c];
+        int32_t o = live && S->cur[c] ? S->cur[c] - 1 : 0, k = B->hold[c];
         uint32_t m = mark[c / 4] >> (c % 4 * 2) & 3, lv = level_of(o);
-        if (((S->sec - S->hold_t[c]) & 0xFF) > hs) k = 0;
+        if (((S->sec - B->hold_t[c]) & 0xFF) > hs) k = 0;
         int32_t bar = o > 5 ? o - 4 : 0, pk = k >= HOT ? k - 4 : 0;
         if (bar > (int32_t)SP_H - 4) bar = SP_H - 4;
         if (pk > (int32_t)SP_H - 4) pk = SP_H - 4;
@@ -606,9 +609,9 @@ static void paint(uint32_t i, int32_t o, int fresh)
         if ((fresh && (c0 != c1 || c != S->lastc)) || S->cur[c] < o + 1)
             S->cur[c] = (uint8_t)(o + 1);         /* a column of several steps shows the strongest */
         uint32_t hs = S->pass_s * 2u;
-        if (o >= S->hold[c] || ((S->sec - S->hold_t[c]) & 0xFF) > (hs < HOLD_S ? HOLD_S : hs)) {
-            S->hold[c] = (uint8_t)o;
-            S->hold_t[c] = (uint8_t)S->sec;
+        if (o >= B->hold[c] || ((S->sec - B->hold_t[c]) & 0xFF) > (hs < HOLD_S ? HOLD_S : hs)) {
+            B->hold[c] = (uint8_t)o;
+            B->hold_t[c] = (uint8_t)S->sec;
         }
         uint32_t sh = (c & 1) * 4;
         if ((r->px[c >> 1] >> sh & 15u) < lv)
@@ -853,7 +856,7 @@ static void view(uint32_t level)                  /* zoom level around the curso
 
 static void clear_trace(void)
 {
-    for (uint32_t c = 0; c < COLS; c++) S->cur[c] = S->hold[c] = 0;
+    for (uint32_t c = 0; c < COLS; c++) S->cur[c] = B->hold[c] = 0;
 }
 
 /* The same frequencies in the new view: spectrum and peaks carry over. Zooming in would stretch a column into a slab
@@ -861,7 +864,7 @@ static void clear_trace(void)
 static void rezoom(uint32_t level)
 {
     uint8_t t[COLS];
-    uint8_t *a[3] = { S->cur, S->hold, S->hold_t };
+    uint8_t *a[3] = { S->cur, B->hold, B->hold_t };
     uint32_t os = S->vs, on = S->vn;
     view(level);
     for (uint32_t k = S->state == ST_LISTEN; k < 3; k++) {   /* cur[] is the channel record then */
@@ -874,7 +877,7 @@ static void rezoom(uint32_t level)
     if (S->vn < on)
         for (struct hit *h = S->hits; h < S->hits + NHITS; h++) {
             uint32_t c = h->f && !h->lock && ((S->sec - h->last) & 0xFFFF) < HOLD_S ? col_of(hit_f(h)) : COLS;
-            if (c < COLS && h->peak > S->hold[c]) { S->hold[c] = h->peak; S->hold_t[c] = (uint8_t)h->last; }
+            if (c < COLS && h->peak > B->hold[c]) { B->hold[c] = h->peak; B->hold_t[c] = (uint8_t)h->last; }
         }
 }
 
@@ -936,8 +939,8 @@ void scope_open(void)
     set_range(r);
     S->dirty = D_FULL;
     if (OSTCBPrioTbl[SCAN_PRIO] == 0) {
-        for (int i = 0; i < STACK_W; i++) STK[i] = 0xA5A5A5A5u;    /* high-water mark: hwtest.py */
-        OSTaskCreate(scope_task, 0, &STK[STACK_W - 1], SCAN_PRIO);
+        for (int i = 0; i < STACK_W; i++) B->stk[i] = 0xA5A5A5A5u;    /* high-water mark: hwtest.py */
+        OSTaskCreate(scope_task, 0, &B->stk[STACK_W - 1], SCAN_PRIO);
     }
     screen_id = SCOPE_ID;
     S->state = ST_RUN;

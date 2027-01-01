@@ -8,8 +8,8 @@ from unicorn.arm_const import UC_ARM_REG_SP
 
 NAME = "scope"
 VERSION = 2
-RAM = 2928                        # struct state (24 waterfall rows, 40 signals)
-RAM_BOOT = 1152                   # scan task stack (dead AppTaskStart stack, free after boot); see hwtest.py
+RAM = 2608                        # struct state (24 waterfall rows, 40 signals)
+RAM_BOOT = 1088                   # struct boot: peak trace, scan task stack (see hwtest.py)
 SOURCES = ["scope.c"]
 HOOKS = [
     dict(site=0x080124E2, orig="fef712fd", asm="bl {scope_key}", next="scope_next_key", stock="ui_key_handler",
@@ -37,7 +37,8 @@ HOOKS = [
 O_STATE, O_DIRTY, O_STANDBY, O_ACQ, O_RANGE, O_LEVEL, O_LIST = 4, 5, 6, 7, 8, 9, 10
 O_FL0 = 70
 O_GEN, O_VS, O_VN, O_CURSOR, O_POS, O_PASSES = 16, 24, 26, 28, 60, 64
-O_CUR, O_HOLD, O_HEAD, O_HITS, O_WF = 88, 248, 78, 568, 888
+O_CUR, O_HEAD, O_HITS, O_WF = 88, 78, 248, 568
+B_HOLD, B_STK, STACK = 0, 320, 768  # struct boot: hold[], hold_t[], the stack
 NHITS, WF_ROWS = 40, 24
 ST_IDLE, ST_RUN, ST_STOP, ST_HALT, ST_HALTED, ST_LISTEN = range(6)
 SCOPE_ID = 0x22
@@ -325,7 +326,7 @@ def test(e, m, fw):
     del air[14694000]
     passes(2)
     h = [h for h in listed() if h["f"] == 14694000][0]
-    assert not h["on"] and e.r8(S + O_CUR + col(14694000)) - 1 < 6 and e.r8(S + O_HOLD + col(14694000)) >= 36, h
+    assert not h["on"] and e.r8(S + O_CUR + col(14694000)) - 1 < 6 and e.r8(m["boot_ram"] + B_HOLD + col(14694000)) >= 36, h
     air[14694000] = 25
     passes(2)
     h = [h for h in listed() if h["f"] == 14694000][0]
@@ -406,9 +407,9 @@ def test(e, m, fw):
     key(P2)
     assert view()[1] == 80 and view()[0] <= 14552000 < view()[0] + 100000 and cursor() == 14552000, view()
     assert e.read(S + O_WF, 84 * WF_ROWS) == wf0, "zoom touched the waterfall"
-    assert e.r8(S + O_HOLD + col(14552000)) >= 8, "peaks lost in the zoom"
+    assert e.r8(m["boot_ram"] + B_HOLD + col(14552000)) >= 8, "peaks lost in the zoom"
     near = {col(h["f"]) for h in listed()}
-    slab = [c for c in range(160) if e.r8(S + O_HOLD + c) and c not in near]
+    slab = [c for c in range(160) if e.r8(m["boot_ram"] + B_HOLD + c) and c not in near]
     assert not slab and not any(e.read(S + O_CUR, 160)), "zooming in stretched the old columns into blocks: %s" % slab
     render()
     old = [fb.get((c, 60), 0) for c in range(160)]

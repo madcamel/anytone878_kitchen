@@ -23,7 +23,8 @@ rgb = lambda c: bytes(((c >> 11) * 255 // 31, (c >> 5 & 63) * 255 // 63, (c & 31
 class View:
     def __init__(self, r=None):
         self.r = r or Radio()
-        self.S = self.r.mods()["scope"]["ram"]
+        m = self.r.mods()["scope"]
+        self.S, self.boot = m["ram"], m["boot_ram"]
 
     def rd(self, off, n):
         return b"".join(self.r.peek(self.S + off + i, min(192, n - i)) for i in range(0, n, 192))
@@ -70,7 +71,7 @@ class View:
         return ms, ms * a[2] / 1e3
 
     def shot(self, path):
-        b = self.rd(0, M.RAM); r = b[M.O_RANGE]; vs, vn = struct.unpack_from("<HH", b, M.O_VS)
+        b = self.rd(0, M.RAM); hold = self.r.peek(self.boot + M.B_HOLD, 160); r = b[M.O_RANGE]; vs, vn = struct.unpack_from("<HH", b, M.O_VS)
         cursor = struct.unpack_from("<I", b, M.O_CURSOR)[0]; name, rlo, _ = M.RANGES[r]; blo = M.BLO(rlo); lo = blo + vs * 1250
         band = {13100000: 0, 20000000: 1, 39300000: 2}[blo]; col = lambda f: (f - lo) * 160 // (vn * 1250)
         im = bytearray(160 * 128 * 3); H = M.hits(b[M.O_HITS:M.O_HITS + 8 * M.NHITS])
@@ -79,7 +80,7 @@ class View:
         listening = b[M.O_STATE] == M.ST_LISTEN; lev = lambda o: 0 if o < 7 else min(15, (o - 5) // 2)
         marks = {col(h["f"]): h["on"] for h in H if not h["lock"] and lo <= h["f"] < lo + vn * 1250}
         for c in range(160):
-            o = max(0, b[M.O_CUR + c] - 1) if not listening else 0; k = b[M.O_HOLD + c]
+            o = max(0, b[M.O_CUR + c] - 1) if not listening else 0; k = hold[c]
             bar, pk = min(28, o - 4 if o > 5 else 0), min(28, k - 4 if k >= 8 else 0)
             for y in range(32):
                 v = 0

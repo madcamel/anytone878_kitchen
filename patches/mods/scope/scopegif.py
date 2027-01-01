@@ -20,7 +20,7 @@ def record(path, actions):
     v = V.View(); t0 = time.time()
     with open(path, "wb") as f:
         def snap():
-            b = v.rd(0, M.RAM)
+            b = v.rd(0, M.RAM) + b"".join(v.r.peek(v.boot + i, 160) for i in range(0, M.B_STK, 160))   # + the peak trace
             f.write(struct.pack("<dI", time.time() - t0, v.u32(V.OSTIME)) + b)
         try:
             for a in actions:
@@ -36,7 +36,7 @@ def record(path, actions):
 
 def render(path, out):
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
-    raw = Path(path).read_bytes(); n = 12 + M.RAM
+    raw = Path(path).read_bytes(); n = 12 + M.RAM + M.B_STK
     frames = [raw[i:i + n] for i in range(0, len(raw), n)]
 
     def draw(e, m, fw):
@@ -58,7 +58,7 @@ def render(path, out):
         times = []
         for k, b in enumerate(frames):
             t, tick = struct.unpack_from("<dI", b)
-            e.write(S, b[12:]); e.w32(fw["OSTime"], tick)
+            e.write(S, b[12:12 + M.RAM]); e.write(m["boot_ram"], b[12 + M.RAM:]); e.w32(fw["OSTime"], tick)
             e.w8(fw["screen_id"], M.SCOPE_ID); e.w32(fw["disp_dirty_bits"], 0x80000000)
             fb.clear(); e.call(m["syms"]["scope_render"])
             px = b"".join(V.rgb(fb.get((x, y), 0)) for y in range(128) for x in range(160))

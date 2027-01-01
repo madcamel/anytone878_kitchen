@@ -157,7 +157,7 @@ time.sleep(1.5)
 assert os_ok(), "OS frozen after the task-side exit"
 time.sleep(1); again = snap()
 print("after the takeover: %s" % (["%s %s -> %s" % (k, before[k], again[k]) for k in before if before[k] != again[k]] or "no differences"))
-STACK, WORDS = BOOT, 288                      # scan stack in the boot-RAM slice (painted at task creation)
+STACK, WORDS = BOOT + SM.B_STK, SM.STACK // 4                      # scan stack in the boot-RAM slice (painted at task creation)
 st = b"".join(r.peek(STACK + i, 128) for i in range(0, 4 * WORDS, 128))
 unused = next((i for i in range(WORDS) if st[4 * i:4 * i + 4] != b"\xa5" * 4), WORDS)
 print("scan stack: %d of %d bytes used" % (4 * (WORDS - unused), 4 * WORDS))

@@ -4,7 +4,7 @@ Signal finder with spectrum, peaks and waterfall. User guide: `docs/features.md`
 ## Structure
 - Own uC/OS task, prio 15, created on first open (`OSTCBPrioTbl[15]` decides, so reset-safe); sweeps under `at1846_bus_sem`; p12 draws under `lcd_bus_sem`. screen_id 0x22 (the only one a mod may use). p12 and p10 preempt the scan task, never the reverse: it re-checks `gen` after every measurement, and p12 consumes the redraw range without locking.
 - Entry = `key_fn_table[55]` ("Predicting", stock nop), re-installed by its hooks (the RAM table is rebuilt at boot).
-- RAM: `struct state`; mod RAM survives resets, so bump MAGIC on any layout change. Offsets the host tools use are pinned by `_Static_assert` and repeated in `mod.py`. Task stack in the boot-RAM slice (high-water 264 of 1152 B; a stock screen takeover runs `chan_apply` on it).
+- RAM: `struct state`; mod RAM survives resets, so bump MAGIC on any layout change. Offsets the host tools use are pinned by `_Static_assert` and repeated in `mod.py`. Boot-RAM slice (`struct boot`): the peak trace, above it the 768 B task stack (high-water 272; a stock screen takeover runs `chan_apply` on it), so an overflow would hit the trace first, not stock data.
 - The signal list is the core: it holds frequencies, so zoom, range changes and closing don't touch it. A waterfall row stores its own view (`vs`, `vn`, band) and is redrawn to scale; grey = not covered.
 - Exits halt the task between measurements and restore in p10: `sides_reload_freqs` + `chan_apply` + `rf_cmd_post(1)`. A tune from channel mode runs stock `key_pf_vfo_mr` first and never writes a memory channel. A stock screen takeover makes the task restore itself.
 
