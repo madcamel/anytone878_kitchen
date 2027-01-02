@@ -24,7 +24,8 @@ or a mod are repeated in the root `OVERVIEW.md`. Pins: `docs/pinout.md`; the sco
 - **Transmit power DAC values are small:** `apc_dac_write` takes 0–255 (12-bit DAC = value × 16; larger values wrap). Read the calibrated
   values first (`0x20009F2C`–`2F`, low to turbo; turbo is under 100): a few hundred is far beyond full power. The chip transmitting
   with PC4/PE6 low puts out nothing a receiver next to the radio can hear. Setting PC4, PE6 and the DAC by hand didn't either (why: ?).
-- **Band limits:** `freq_clamp_to_region` 0x080166F6 + 6 validators share 18-region tables (region idx = factory block byte 3, 0x2000A33C+3; RX tables 0x080A0C04…, TX at +0x90). Patched region 1 = 131–178 / 200–286 / 393–572 MHz (chip lock range minus margin; wider is pointless). Stock calibration lookups had no range guards (14 sites, all clamped by the patch): **any new band change must keep them clamped**.
+- **Band limits:** `freq_clamp_to_region` 0x080166F6 + 6 validators share 18-region tables (region idx = factory block byte 3, 0x2000A33C+3; RX tables 0x080A0C04…, TX at +0x90). Patched region 1 = 131–178 / 200–286 / 393–572 MHz (chip lock range minus margin; wider is pointless). Stock calibration lookups had no range guards (14 sites, all clamped by the patch): **any new band change must keep them clamped**. **The 220 rows only count in region 14**
+  (`region == 14` tests before every use); mod `band220` removes the tests for receive.
 
 ## RF commands (`rf_cmd_post`)
 

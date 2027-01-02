@@ -424,3 +424,7 @@
 20012DED dcdm_leader_di         u8     # dynamic identifier, 2 bits; higher wins
 20012DF0 dcdm_own_id            u32    # 20 bit, random
 20012DF4 dcdm_own_di            u8
+080A0ED4 tx_region_220          u32[36] # TX limits 200-309 MHz per region (18 lo, then 18 hi at +0x48), 10 Hz units
+20000D9A option_220_ok          u8     # factory_option_code_check: 1 = factory_option_code matches; without it factory_block_load turns region 14 (the only one with 220 MHz in stock) into 0
+20009F3D cal_tx_power_220       u8     # PAMV_2: the one TX power DAC value for 200-300 MHz, whatever the power level (cal block +0x33)
+2000A347 factory_option_code    u8[4]  # the 4 characters typed on the MODE item of factory test mode (factory block +0xB); compared by factory_option_code_check

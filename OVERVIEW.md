@@ -13,6 +13,7 @@ Harness for reverse engineering and modifying the AT-D878UV (and UVII) V4.00 fir
 ## Status
 - ~1600/3100 functions named, ~410 RAM globals. Mapped: hardware, RTOS, tasks/timers, RF command path, band limits, menu/UI, PC link, SCT3258 protocol.
 - On hardware: band-unlock r1 (UV + UVII; `docs/patch.md`), debug channel (peek/poke/call/key over USB in normal operation), self-flash, mods `aprs_rx`, `tnc` (digipeats heard back), `scope`, `knobmenu`, `ais` (real ships, HackRF, shore stations; below RTL-SDR sensitivity), `fastscan` (memory + VFO scan; HackRF ground truth vs stock), `scanstay`. `finevol`: gain write confirmed live at one knob position, no listening test yet. `volts`.
+- **200–286 MHz:** mod `band220`, receive only, confirmed live on 222–225; why transmit is off: its OVERVIEW.
 - **Doesn't work:** AM receive (AT1846S is FM-only, no I/Q; SCT3258 I/Q mode needs Sicomm's own RF chip). 100–129.8 MHz and >570 MHz (no VCO divider for them).
 - **Other digital modes** (`docs/sct3258/INTERFACE.md`): the SCT3258 (checked with `V2.01.05NJ`) rejects NXDN/DCR/dPMR mode packets (`17 06`; `tools/sctprobe.py`; an accepted field 0x77 proves nothing, TYPE is ignored there). RX route = MCU demod on PC0 + `VOCODER_IO_SET` 8 + 36-byte `CHAN_D` into its AMBE+2 decoder, as stock recording playback does (`sct_voice_io_start`). No IMBE. 4FSK TX via PB9 untested (needs response to a few tens of Hz). Don't boot loader variants 2/3 (unknown, may write chip flash).
 - **SCT3258 firmware RE** (start at `docs/sct3258/README.md`): the DMR baseband is a ZSP400 "G1" DSP holding the **whole DMR modem** and AMBE+2 (symbols, sync, slots, all FEC/CRC); the MCU does L3 only. `scripts/sct bootstrap|start`, then `scripts/sct PROG TOOL…` runs the shared tools on it (:8083); all of it describes `V2.01.07BA`, differences from 05NJ (PCM over FID 00, encrypted-voice signalling, no codec register reads…) in `docs/sct3258/VERSIONS.md`; SLEIGH module `ghidra_zsp/`, annotations `annotations/sct3258/<prog>/`.
@@ -102,6 +103,7 @@ Harness for reverse engineering and modifying the AT-D878UV (and UVII) V4.00 fir
 - **Every RX re-entry (`rf_cmd_apply_lo`) reloads the channel profile** and undoes custom chip setup: mods wrap that call in p7 or detect it by reading back a register.
 - **Tuning:** `at1846_set_freq` alone does nothing, and a host retune through `rx_freq_a/b` bypasses the region clamp: never key up after one. `_a`/`_b` = main/sub, not side A/B. Pause power save and dual watch before measuring.
 - **Calibration** is in NAND at 0x2F60000: every knob step in factory test mode saves it at once, and a missing signature at 0x2FE0000 gets it overwritten with defaults. Keep a dump.
+- **The 220 band tables only count in region 14** (`region_info[3]`), which boot resets to 0 without a factory code; see `band220`.
 - **Band changes must keep all 14 calibration lookups clamped** (stock has no range guards).
 
 ## PC link and debug channel (`docs/pc_link.md`, `docs/debug_channel.md`)

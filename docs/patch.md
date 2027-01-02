@@ -30,6 +30,8 @@ Region 1, both the RX and the TX plan:
 | "220" | 220.000 – 225.000 | **200.000 – 286.000** |
 | UHF | 400.000 – 480.000 | **393.000 – 572.000** |
 
+**The "220" row has no effect by itself:** stock only uses it in region 14, and clamps 200–309 MHz to the top of VHF in every other region. The `band220` mod opens it for receive.
+
 These are the frequencies where the AT1846S synthesizer actually locks, with a safety margin (see below). Outside them the chip mutes RF, so there is nothing to hear, and the patch no longer offers them. The firmware also sorts frequencies into bands by the first BCD byte (<0x20 → VHF, 0x20–0x30 → "220", ≥0x31 → UHF), and `at1846_set_freq` splits VHF/UHF at 300 MHz. All three ranges sit inside their buckets, so every band-dependent branch still takes the right path.
 
 ## Measured synthesizer limits
@@ -61,7 +63,7 @@ TX is unlocked over the same ranges on purpose: transmitting only where you're l
    | TX tables | 0x080A0DB4 / 0x080A0DFC | 0x080A0ED4 / 0x080A0F1C | 0x080A0C94 / 0x080A0CDC |
 
    Region names (pointer array 0x080AAE28) describe the TX plan; region 1 is "400-480 136-174".
-   A flag at 0x20000D9B swaps in hard-coded 136–174 / 220–225 limits. Only factory test mode sets it (0x0806A9FA, entered via power-on checks in `main`), so normal use always goes through the tables.
+   A flag at 0x20000D9B swaps in hard-coded 136–174 / 220–225 limits. Only factory test mode sets it (0x0806A9FA, entered via power-on checks in `main`), so normal use always goes through the tables (the 220 ones only in region 14).
 3. **Why a table edit alone is not enough.** Fourteen per-frequency calibration lookups compute an index like this:
 
    ```

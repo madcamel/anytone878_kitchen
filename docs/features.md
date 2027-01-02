@@ -221,3 +221,12 @@ list pops up again as new.
 
 APRS decoding (`tnc`, `aprs_rx`) pauses while you're on an AIS frequency. Switch TNC mode on while you're
 somewhere else, or it may not restore dual watch.
+
+## 1.25 m and the rest of 200-286 MHz (`band220`)
+
+Build the `band220` mod into your image and flash it. You can then type a frequency starting with 2 in VFO mode, and the knob
+goes from VHF through 200-286 MHz to UHF. Without the mod the radio jumps to the top of VHF instead.
+
+- **Receive only.** PTT gives the out-of-band message. The radio's transmitter has very little output on 222-225 MHz and turns most of the
+  power into heat.
+- Reception was tested on 222-225 MHz. The synthesizer locks on the whole range, but expect less sensitivity above 230 MHz.
