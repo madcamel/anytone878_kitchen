@@ -32,6 +32,16 @@ since `V2.01.05NJ`, with the addresses that moved, is in [VERSIONS.md](VERSIONS.
   new code and adding about 780 words of tables, and the current voice buffers are too narrow for a
   144-bit IMBE frame. More in [INTERFACE.md](INTERFACE.md).
 
+## Other digital modes
+
+- The chip rejects NXDN, DCR and dPMR mode packets (`17 06`; `tools/sctprobe.py`, checked with `V2.01.05NJ`). An accepted
+  field 0x77 proves nothing: TYPE is ignored there.
+- Receive route for another mode: demodulate on the MCU from PC0, then `VOCODER_IO_SET` 8 and 36-byte `CHAN_D` packets into the
+  chip's AMBE+2 decoder, as stock recording playback does (`sct_voice_io_start`).
+- 4FSK transmit through PB9 is untested; it needs response down to a few tens of Hz.
+- Don't boot loader variants 2 and 3: what they do is unknown, and they may write the chip's flash.
+- A permanent change to the baseband goes into the loader inside the MCU image, as the `novoiceid` mod does.
+
 ## The DSP and the tooling
 
 The chip's DSP is an **LSI/VeriSilicon ZSP400 "G1"** core: 16-bit words, little-endian, separate

@@ -35,7 +35,7 @@ scripts, reusable functions, and work on other branches). If something almost fi
 | drive the scope mod and get a picture of its screen | `patches/mods/scope/bench/scopeview.py` |
 | test | the mod you're changing: `patches/modbuild.py MOD`; docs and host tools: `scripts/selftest.sh --quick`; everything, once before merging: `scripts/selftest.sh` |
 
-In your own script, build on `radio.Radio()` (`peek`, `poke`, `call`, `u32`... take firmware names: `r.call("chan_apply")`) and
+In your own script (one-offs: `PYTHONPATH=tools .venv/bin/python FILE`), build on `radio.Radio()` (`peek`, `poke`, `call`, `u32`... take firmware names: `r.call("chan_apply")`) and
 `tools/kit/`: `chip` (RF chip under its bus lock), `bench` (borrow the radio, always give it back), `hackrf`, `dmr`. Scripts that
 test one mod go in `patches/mods/<mod>/bench/`. A script left in `out/` or `work/` at the end of a session is either moved there
 (or to `tools/`) with a docstring, or deleted.

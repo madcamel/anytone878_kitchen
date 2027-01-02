@@ -123,3 +123,15 @@ From comparing the UVII V4.00 image, not checked on a UVII. The chip is bigger a
 | Board mode: slots / counter / log | 0x7740000 / 0x79C0000 / 0x7A00000 | 0xD700000 / 0xD980000 / 0xD9C0000 |
 
 `radio.py dump` stops at 0x8000000, so on a UVII it misses most contacts and all recordings.
+
+## Don't restore a codeplug by copying a dump
+
+A `radio.py dump` is the logical view, so writing its blocks back with `W` does not give the old codeplug:
+
+- The talk group list is four structures that must agree: order list 0x2600000, free bitmap 0x2640000 (1 = free), records
+  0x2680000, sorted ID index 0x4340000. Reads of a block that isn't marked active return its other half, and the ID index lies
+  outside the range such a restore covers.
+- If they disagree, every channel's talk group resolves to an empty slot, and deleting a talk group in the menu while the count is
+  0 hangs the radio.
+
+Restore with the CPS from a saved codeplug file. A tool would have to rebuild those four structures from the records.

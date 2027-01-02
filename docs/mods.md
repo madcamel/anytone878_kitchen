@@ -23,6 +23,10 @@ Needs `clang-14` (`hcfg.clang()` picks it; it only compiles, the harness links).
 | Mod RAM | initial SP … 0x20017FFF | above the image's initial stack pointer: 0x20015720 on the D878UV (~10 KB), 0x20015858 on the D878UVII (312 B less); each mod gets its own slice |
 | Boot RAM | 0x200018A0 … 0x20001EFF | 1.6 KB of the startup task's stack, unused once the radio has booted; zeroed at every boot. For buffers only needed after boot (scope's task stack, fastscan's frequency cache) |
 
+RAM budget: `tnc` + `ais` + `scope` + `fastscan` leave about 1.5 KB of mod RAM. Boot RAM is 1632 B: scope's task stack and peak
+trace take 1088 B, fastscan's cache 312 B, the default mods 112 B, which leaves 120 B. The header stores only the *length* of a mod's boot RAM, in
+the entry's spare u16; readers derive the addresses in table order, so header format 1 and older tools still work.
+
 Patched images are therefore longer than stock (the area is padded with 0xFF, which also wipes
 whatever older firmware left there). The bootloader accepts that: it writes any address it's sent and
 doesn't check the image at boot. Flashing a stock image afterwards leaves the old mod code in that
