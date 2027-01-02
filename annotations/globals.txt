@@ -432,3 +432,19 @@
 200077E0 p12_stk                u32[128] # stack of p12 (display task)
 20001180 dmr_rx_dst_group       u8     # received call: 1 = group, 0 = private (sct_peer_id_set)
 20001181 dmr_rx_dst_be24        u8[3]  # called ID of the received call, talkgroup or radio, big-endian
+20000067 tone_mbox_code         u8     # byte posted to tone_mbox
+20000070 tone_mbox              ptr    # OS_EVENT* mailbox of the tone task (p9), consumed by tone_mbox_wait
+2000042E nand_mark_scratch      u8[4]  # read-back buffer for block marker checks (nand_blk_*_get)
+20000A9D tg_order_ab            u8     # A/B copy select of the talk group order list (0x2600000 / +0x20000)
+20000A9E tg_bitmap_bank         u8     # A/B copy select of the talk group free bitmap (0x2640000 / +0x20000)
+20000AA0 tg_idtab_ab            u8     # A/B copy select of the sorted talk group ID index (0x4340000 / +0x20000)
+20000AA4 tg_count               u32    # number of talk groups: entries of the order list before the first 0xFFFFFFFF; also the length of the ID index
+20000D00 dmr_bb_cmd_count       u8     # entries waiting in the baseband command queue (dmr_bb_cmd_op and its argument arrays; 40 max)
+20001018 spiflash_bus_sem       ptr    # OS_EVENT*: held over each SPI NAND read, program and erase
+2000101C spiflash_busy          u8     # set around raw SPI flash operations
+20005AA6 nand_bbt_count         u8     # entries in nand_bbt
+20005AA7 nand_bbt_active        u8     # 1 = flash operations go through nand_block_remap
+20008DC8 dmr_bb_cmd_op          u8[40] # baseband command queue: command (dmr_bb_cmd_enqueue argument 1)
+20008DF0 dmr_bb_cmd_arg1        u16[40] # baseband command queue: argument 2 of dmr_bb_cmd_enqueue
+20008E40 dmr_bb_cmd_arg2        u16[40] # baseband command queue: argument 3
+20008E90 dmr_bb_cmd_arg3        u16[40] # baseband command queue: argument 4
