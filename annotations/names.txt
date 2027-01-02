@@ -382,6 +382,8 @@
 0802236a chan_rec_read_span
 0802238a vfo_factory_defaults
 080227ce chan_rec_read_nand
+08022a56 vfo_rec_read_nand
+08022a8e vfo_rec_write_nand
 08022bc4 arc4_key_rec_read
 08022c9c aes_key_rec_read
 08022cc4 key_cache_select_current
@@ -734,6 +736,7 @@
 08068764 task_p8_dmr_bb
 080687a0 tmr_10ms_dmr_cb
 08068972 dmr_bb_task_create
+08068bc4 dmr_call_screen_show
 080691f4 evt_forward_to_p11
 080699e0 dmr_bb_cmd_remove
 08069a44 dmr_bb_cmd_queued
@@ -1064,6 +1067,7 @@
 08085500 rf_chan_is_digital_only
 08085514 enc_multikey_restore_rx
 0808559e scan_mode_is_4
+080855bc digi_monitor_get
 080855c4 dmr_repeater_synced
 080855e4 chan_dcdm_get
 08085600 sct_delay_us

@@ -5,7 +5,7 @@
  *        key_fn_table[55]. Opens from the standby screen, on the narrowest range holding the frequency.
  * Keys:  knob = cursor; Menu = next signal (held: forget all); # = listen; * = signal list; 0 = ignore the
  *        signal; Up/Down = range; P2/P1 = zoom; Exit. While listening: Menu/Up/Down = other signal, knob =
- *        +-2.5 kHz, P2 = put it in the VFO and leave, # or Exit = back to scanning.
+ *        +-2.5 kHz, P2 = put it in the VFO and leave, # or Exit = back to scanning. FM or DMR: the baseband tells.
  * Structure: hooks in p10 (keys, PTT) and p12 (render); the sweep runs in its own task (SCAN_PRIO) under
  *        at1846_bus_sem; drawing only in p12 under lcd_bus_sem. Exit restores through the stock path.
  * Integer only. Why the numbers are what they are: OVERVIEW.md next to this file. */
@@ -78,7 +78,7 @@ struct state {
     uint32_t blo;                /* the band's step 0, 10 Hz units */
     volatile uint16_t vs, vn;    /* view: first step and width in steps, from blo */
     volatile uint32_t cursor;    /* 10 Hz units */
-    uint32_t tune;               /* != 0: put this into the main VFO on exit */
+    uint32_t tune;               /* != 0: put this into VFO A on exit */
     uint32_t row_gen, t_pass, t_row, knob_t, t0, tuned;
     uint16_t pos, v5a, passes, sec;
     int16_t  fl, fl0;            /* noise floor x8: running, and at the start of the view */
@@ -98,7 +98,15 @@ struct boot {                    /* boot RAM: zeroed at every boot, kept while t
     uint8_t  hold[COLS], hold_t[COLS];        /* peak trace: dB over the floor, second. Starts afresh with every opening */
     uint32_t stk[STACK_W];       /* last: an overflow would run into the peak trace, not into stock data */
 };
+/* While listening: what is heard there. Behind the 128-byte channel record in cur[], which is free then */
+enum { H_NONE, H_FM, H_DMR };
+struct heard {
+    uint32_t dst, src;           /* called ID, 0 = no call yet; caller, BCD, first digits in the low byte */
+    uint8_t  mode, cc, slot, grp, n;   /* cc: 0xFF = unknown; n: looks since the tuning */
+};
 #define S ((struct state *)MOD_RAM)
+#define HEARD ((struct heard *)&S->cur[128])
+_Static_assert(128 + sizeof(struct heard) <= COLS, "no room behind the record");
 #define B ((struct boot *)MOD_BOOT_RAM)
 _Static_assert(sizeof(struct boot) <= MOD_BOOT_RAM_SIZE, "struct boot doesn't fit the boot-RAM slice");
 _Static_assert(sizeof(struct state) <= MOD_RAM_SIZE, "struct state doesn't fit the RAM slice");
@@ -134,7 +142,10 @@ extern void scope_next_render(void);
 #define DWT_CYCCNT (*(volatile uint32_t *)0xE0001004)
 
 /* ---------------- helpers ---------------- */
-static int is_open(void) { return S->magic == MAGIC && (S->state == ST_RUN || S->state == ST_LISTEN); }
+/* Our state means something. Mod RAM survives a restart, so without the task (the OS starts with none) it is a leftover:
+ * a radio restarted while listening must not go on refusing to transmit or saving the settings of then. */
+static int live(void) { return S->magic == MAGIC && OSTCBPrioTbl[SCAN_PRIO] != 0; }
+static int is_open(void) { return live() && (S->state == ST_RUN || S->state == ST_LISTEN); }
 static uint32_t secs(void) { return (OSTime / 200u) & 0xFFFF; }
 static uint32_t hit_f(const struct hit *h) { return h->f * 250u; }
 static uint32_t view_lo(void) { return S->blo + S->vs * STEP; }
@@ -263,6 +274,20 @@ static OWN_FRAME void draw_header(void)
     text(~0u, 0, b, 0xFFFF);
 }
 
+static char *put_call(char *p)                    /* "TS2 TG2631 3112345": slot, called ID, caller */
+{
+    const struct heard *d = HEARD;
+    uint32_t on = 0;
+    if (d->dst < 1000000u) { p = put_s(p, "TS"); *p++ = (char)('0' + d->slot); *p++ = ' '; }      /* for the width */
+    p = put_s(p, d->grp ? "TG" : "ID"); p = put_u(p, d->dst);
+    *p++ = ' ';
+    for (uint32_t i = 0; i < 8; i++) {
+        uint32_t x = d->src >> ((i ^ 1) * 4) & 15;
+        if ((on |= x)) *p++ = (char)('0' + x);
+    }
+    return p;
+}
+
 static OWN_FRAME void draw_lines(void)                /* cursor / listening line, then the signal under it */
 {
     char b[32], *p = b;
@@ -272,18 +297,23 @@ static OWN_FRAME void draw_lines(void)                /* cursor / listening line
     if (!listening && h && h->on) v = h->now + 1u;
     if (!listening && v <= 6 && !(h && h->on)) v = 0;              /* noise: a number that only jitters */
     p = put_mhz(p, S->cursor, 4);
-    p = put_s(p, listening ? "  RSSI " : "  ");
-    if (v) {
+    uint32_t mode = listening ? HEARD->mode : H_NONE, cc = mode == H_DMR && HEARD->cc < 16;   /* cc: no room for both */
+    p = put_s(p, listening && !mode ? "  RSSI " : cc ? " " : "  ");
+    if (cc) ;
+    else if (v) {
         if (!listening) { v--; *p++ = '+'; }
         p = put_u(p, v);
         if (!listening) p = put_s(p, "dB");
     } else p = put_s(p, "--");
+    if (mode) p = put_s(p, mode == H_FM ? "  FM" : "  DMR");
+    if (cc) { p = put_s(p, " CC"); p = put_u(p, HEARD->cc); }
     *p = 0;
     text(0, TX1_Y, b, listening ? 0x07E0 : 0xFFFF);
     p = b;
     if (S->vol) {                                 /* finevol's level is finer than stock's 0-15 */
         p = put_s(p, "volume "); p = put_u(p, vol_level_cur == 0xFF ? vol_level : vol_level_cur);
-    } else if (listening) p = put_s(p, "#:scan  P2:VFO");
+    } else if (mode == H_DMR && HEARD->dst) p = put_call(p);
+    else if (listening) p = put_s(p, "#:scan  P2:VFO");
     else if (h) {
         p = put_s(p, h->lock ? "ignored x" : "heard x"); p = put_u(p, h->cnt);
         *p++ = ' '; *p++ = ' '; if (h->on) p = put_s(p, h->lock ? "now" : "on air");
@@ -459,6 +489,7 @@ static void acquire(void)
 {
     S->saved_dw = radio_settings[0x2D];
     S->saved_ps = radio_settings[0x0B];
+    S->acquired = 1;                              /* before the change: see scope_settings_write */
     radio_settings[0x2D] = 0;                     /* dual watch: would retune over the scan */
     radio_settings[0x0B] = 0;                     /* power save: sleeps the front ends */
     DEMCR |= 1u << 24;                            /* TRCENA, then the DWT cycle counter */
@@ -466,7 +497,6 @@ static void acquire(void)
     bus_take();                                   /* stock 0x5A: saved once, profile reloads don't rewrite it */
     S->v5a = (uint16_t)at1846_read_reg(0x5A);
     bus_give();
-    S->acquired = 1;
     S->rearm = 1;
 }
 
@@ -477,11 +507,46 @@ static void unset_5a(void)                        /* the stock profile reload do
     bus_give();
 }
 
-static int main_is_vfo(void) { return radio_settings[0x15 + (radio_settings[0x2C] & 1)] == 1; }
+static int main_is_vfo_a(void) { return !radio_settings[0x2C] && radio_settings[0x15] == 1; }
 
-/* Give the radio back: settings, optional tune, stock retune (front end, filter, 0x49, profile). A tune goes
- * to the main VFO only: from channel mode the stock V/M toggle runs first (needs the standby screen), and if
- * the side is still not in VFO mode the tune is dropped rather than written into a memory channel. */
+/* The last 4 bytes of a channel record are unused, always 0, and saved with it. VFO A's hold its frequency (BCD) in
+ * disguise when DMR was put there: on exactly that frequency every talkgroup is heard (scope_digi_monitor). */
+#define MARK(rec) (*(volatile uint32_t *)((rec) + 0x7C))
+#define MARK_OF(rec) (*(volatile uint32_t *)(rec) ^ 0x5C09E5A7u)
+
+/* Make a record hear f: narrow, simplex, no tones, either slot. type: 0 analog, 1 DMR, 2 the baseband finds out */
+static void rec_listen(uint8_t *t, uint32_t f, uint32_t type)
+{
+    freq_10hz_to_bcd(f, t);
+    t[8] = (t[8] & 0x0C) | (uint8_t)type;
+    t[9] = 0;                                     /* no CTCSS/DCS */
+    t[0x19] &= 0x0F;                              /* carrier squelch */
+    t[0x1A] &= 0x0F;                              /* no selective calling */
+    t[0x21] = (t[0x21] & (uint8_t)~0x2Cu) | 0x10; /* either slot; no APRS receive: with its mute option the speaker stays off */
+}
+
+/* What was heard on f, into VFO A and the flash, and VFO A selected. Stock's own key functions do the switching (they
+ * need the standby screen); where they refuse nothing is written, so never into a memory channel. */
+static void keep(uint32_t f)
+{
+    struct heard d = *HEARD;
+    if (f == 16197500 || f == 16202500) d.mode = H_FM;       /* AIS, which the ais mod wants analog */
+    if (popup_id) ui_popup_close();               /* else the V/M key only closes it (volume) */
+    if (radio_settings[0x21]) { radio_settings[0x21] = 0; rf_cmd_post(0xC); }    /* FM radio: V/M would be its key */
+    if (radio_settings[0x2C]) key_pf_main_ch_switch();
+    if (!radio_settings[0x2C] && !main_is_vfo_a()) key_pf_vfo_mr();
+    if (!main_is_vfo_a() || cur_chan_rec != chan_rec_a) return;
+    rec_listen(chan_rec_a, f, d.mode == H_FM ? 0 : d.mode == H_DMR ? 1 : 2);
+    if (d.mode == H_DMR && d.cc < 16) chan_rec_a[0x20] = d.cc;
+    if (d.mode == H_DMR && d.dst) chan_rec_a[0x21] = (chan_rec_a[0x21] & 0xFE) | (d.slot == 2);
+    MARK(chan_rec_a) = d.mode == H_FM ? 0 : MARK_OF(chan_rec_a);
+    sides_reload_freqs();
+    vfo_zone_reload[0] = 0;                       /* set after stock's repeater search: then the save does nothing */
+    chan_rec_save_current();
+    settings_save_nand();
+}
+
+/* Give the radio back: settings, optional tune (into VFO A), stock retune (front end, filter, 0x49, profile). */
 static void restore(void)
 {
     if (S->acquired) {
@@ -495,14 +560,7 @@ static void restore(void)
     S->tune = 0;
     if (S->to_standby && screen_id == SCOPE_ID)
         screen_id = 0;
-    if (t && screen_id == 0 && !main_is_vfo())
-        key_pf_vfo_mr();                          /* stock: VF/MR flag, VFO record load, reload, apply */
-    if (t && cur_chan_rec && main_is_vfo()) {
-        uint8_t bcd[4];                           /* RX freq of the VFO record, RAM only */
-        freq_10hz_to_bcd(t, bcd);
-        for (int i = 0; i < 4; i++) cur_chan_rec[i] = bcd[i];
-        sides_reload_freqs();
-    }
+    if (t && screen_id == 0) keep(t);
     chan_apply();                                 /* DMR reconfig + RF retune (profile, 0x49, front end) */
     rf_cmd_post(1);
     app_event_post(0xFFFFFFFFu);
@@ -838,10 +896,34 @@ static void loosen_squelch(void)
     if ((at1846_read_reg(0x48) & 0xFFFF) != up) at1846_write_reg(0x48, up);
 }
 
+/* What the baseband makes of it, every 50 ms. Reports of the frequency before may still come in at first. DMR: whatever
+ * the colour code is becomes the one stock expects, or it would drop the frames. */
+static void follow(void)
+{
+    struct heard *d = HEARD;
+    if (d->n < 6) { d->n++; sct_ev_slot_found = 0; sct_ev_dmr_cc = 0xFF; return; }
+    uint32_t cc = sct_ev_dmr_cc;
+    if (rx_audio_open && !chan_is_digital()) {
+        d->mode = H_FM; d->dst = 0;
+        sct_ev_slot_found = 0; sct_ev_dmr_cc = 0xFF;
+        return;
+    }
+    if (cc < 16) {
+        d->mode = H_DMR; d->cc = (uint8_t)cc;
+        if (dmr_cc_rx != cc) dmr_cc_rx = (uint8_t)cc;
+    } else if (sct_ev_slot_found && d->mode != H_DMR) { d->mode = H_DMR; d->cc = 0xFF; d->dst = 0; }
+    if (d->mode == H_DMR && dmr_link_state == 1 && dmr_call_phase == 1 && (dmr_call_type == 2 || dmr_call_type == 0x13)) {
+        d->dst = (uint32_t)dmr_rx_dst_be24[0] << 16 | (uint32_t)dmr_rx_dst_be24[1] << 8 | dmr_rx_dst_be24[2];
+        d->src = dmr_peer_id_bcd[0] | (uint32_t)dmr_peer_id_bcd[1] << 8 | (uint32_t)dmr_peer_id_bcd[2] << 16 | (uint32_t)dmr_peer_id_bcd[3] << 24;
+        d->grp = dmr_rx_dst_group;
+        d->slot = (uint8_t)(1 + ((&dmr_link_state)[17] >> 6 & 1));
+    }
+}
+
 /* Left alone: close through the STOP path. Audio someone may be listening to counts as use. */
 static int idle(void)
 {
-    if (S->state == ST_LISTEN && ana_sq_open) S->t_key = (uint16_t)secs();
+    if (S->state == ST_LISTEN && (ana_sq_open || rx_audio_open)) S->t_key = (uint16_t)secs();
     if (((secs() - S->t_key) & 0xFFFF) < IDLE_S) return 0;
     S->to_standby = 1;
     S->state = ST_STOP;
@@ -872,6 +954,7 @@ void scope_service(void)
         S->lvl = (uint8_t)(at1846_read_reg(0x1B) >> 8);
         loosen_squelch();
         bus_give();
+        follow();
         S->sec = (uint16_t)secs();
         S->dirty |= D_TEXT;
         app_event_post(POST_BIT);
@@ -973,7 +1056,11 @@ void scope_open(void)
     }
     if (S->state != ST_IDLE)
         return;
-    uint32_t f = radio_settings[0x2C] & 1 ? rx_freq_b : rx_freq_a, r = 0;
+    if (OSTCBPrioTbl[SCAN_PRIO] == 0) {
+        for (int i = 0; i < STACK_W; i++) B->stk[i] = 0xA5A5A5A5u;    /* high-water mark: hwtest.py */
+        OSTaskCreate(scope_task, 0, &B->stk[STACK_W - 1], SCAN_PRIO);
+    }
+    uint32_t f = rx_freq_a, r = 0;                /* the main side's, whichever that is */
     for (uint32_t i = 0, n = 0xFFFF; i < NRANGES; i++)         /* the narrowest range that holds it */
         if (f >= RANGES[i].lo && f < RANGES[i].lo + RANGES[i].n * STEP && RANGES[i].n < n) {
             r = i;
@@ -986,10 +1073,6 @@ void scope_open(void)
     S->sp_lo = 0xFF; S->sp_hi = 0;
     set_range(r);
     S->dirty = D_FULL;
-    if (OSTCBPrioTbl[SCAN_PRIO] == 0) {
-        for (int i = 0; i < STACK_W; i++) B->stk[i] = 0xA5A5A5A5u;    /* high-water mark: hwtest.py */
-        OSTaskCreate(scope_task, 0, &B->stk[STACK_W - 1], SCAN_PRIO);
-    }
     screen_id = SCOPE_ID;
     S->state = ST_RUN;
     app_event_post(0x80000000u | POST_BIT);
@@ -1015,8 +1098,13 @@ static void exit_now(uint32_t tune)
     S->state = ST_IDLE;
 }
 
-/* Hear the cursor's frequency through the stock receive path, as a plain narrow FM channel with carrier
- * squelch, whatever the channel is: the stock code gets a private copy of the channel record (cur[], unused
+static void forget_heard(void)
+{
+    for (uint32_t i = 128; i < COLS; i++) S->cur[i] = 0;
+}
+
+/* Hear the cursor's frequency through the stock receive path, as a narrow channel for FM and DMR (the baseband finds
+ * out which) with carrier squelch and both time slots, whatever the channel is: the stock code gets a private copy of the channel record (cur[], unused
  * while not scanning). The real record is never written; sides_reload_freqs points back at it. */
 static void listen(void)
 {
@@ -1026,12 +1114,8 @@ static void listen(void)
     unset_5a();
     sides_reload_freqs();
     for (uint32_t i = 0; i < 128; i++) t[i] = cur_chan_rec[i];
-    freq_10hz_to_bcd(S->cursor, t);
-    t[8] &= (uint8_t)~0x33u;                      /* analog, narrow */
-    t[9] = 0;                                     /* no CTCSS/DCS */
-    t[0x19] &= 0x0F;                              /* carrier squelch */
-    t[0x1A] &= 0x0F;                              /* no selective calling */
-    t[0x21] &= (uint8_t)~0x20u;                   /* no APRS receive: with its mute option the speaker stays off */
+    rec_listen(t, S->cursor, 2);
+    forget_heard();
     cur_chan_rec = t;
     rx_freq_a = rx_freq_b = S->cursor;            /* past the region clamp: PTT is dead in here */
     rf_chan_rec_select();
@@ -1073,6 +1157,7 @@ static void retune(void)
 {
     uint32_t f = S->cursor, d = f > S->tuned ? f - S->tuned : S->tuned - f;
     if (d > 200000u) { listen(); return; }
+    forget_heard();
     freq_10hz_to_bcd(f, S->cur);                  /* record and frequencies as listen() leaves them: stock may */
     rx_freq_a = rx_freq_b = f;                    /* apply the channel again at any time */
     rf_freq_select_active();
@@ -1177,7 +1262,7 @@ static void listen_key(uint32_t k)
 void scope_key(void)
 {
     install();
-    if (S->magic == MAGIC && S->state == ST_STOP && screen_id == SCOPE_ID) {
+    if (live() && S->state == ST_STOP && screen_id == SCOPE_ID) {
         restore();                                /* exit pending and the scan task hasn't taken it: */
         S->state = ST_IDLE;                       /* the user pressed again, so do it here (p10) */
         return;
@@ -1218,9 +1303,60 @@ void scope_key(void)
 
 void scope_ptt(void)
 {
-    if (S->magic == MAGIC && S->state != ST_IDLE)
+    if (live() && S->state != ST_IDLE)
         return;                                   /* no transmitting from the scope (side keys end in scope_key) */
     scope_next_ptt();
+}
+
+/* ---------------- DMR while listening (stock's tasks) ---------------- */
+static int hearing(void) { return live() && S->state == ST_LISTEN; }
+
+/* digi_monitor_get, slot_follow_option_get: calls to anyone are heard, whatever Digi Monitor is set to, while
+ * listening and on the frequency keep() put into VFO A */
+uint32_t scope_digi_monitor(const volatile uint8_t *settings)
+{
+    if (hearing() || (rf_chan_rec == chan_rec_a && settings[0x15] == 1 && MARK(chan_rec_a) == MARK_OF(chan_rec_a))) return 2;
+    return settings[0x49];
+}
+
+/* sct_link_request: nothing the baseband would send by itself (receipts, position replies) goes out from in here */
+void scope_tx_switch(uint32_t want)
+{
+    if (want != 2 || !hearing()) sct_tx_switch_digital(want);
+}
+
+int scope_tx_allowed_(uint32_t type, uint32_t want)
+{
+    return want == 2 && hearing() ? -1 : dmr_call_type_allowed(type);
+}
+
+__attribute__((naked)) void scope_tx_allowed(void)          /* `want` is in the caller's r5 */
+{
+    __asm__ volatile("mov r1, r5\n b scope_tx_allowed_\n");
+}
+
+/* dmr_call_screen_show, r0 = &screen_id: our screen counts as 0x0B, which it leaves alone. Flags are the result */
+__attribute__((naked)) void scope_call_screen(void)
+{
+    __asm__ volatile("ldrb r0, [r0]\n cmp r0, %0\n it eq\n moveq r0, #0x0B\n cmp r0, #0x0B\n bx lr\n" :: "i"(SCOPE_ID));
+}
+
+/* ---------------- nothing borrowed gets saved ---------------- */
+/* settings_save_nand -> nand_write, the settings page: with the user's dual watch and power save, not our zeros */
+void scope_settings_write(uint32_t addr, uint8_t *buf, uint32_t n)
+{
+    if (live() && S->acquired) { buf[0x2D] = S->saved_dw; buf[0x0B] = S->saved_ps; }
+    nand_write(addr, buf, n);
+}
+
+uint32_t scope_rec_borrowed(void) { return live() && cur_chan_rec == S->cur; }
+
+/* chan_rec_save_current, just after its push {r4, lr}: the private record must not go into the user's channel or VFO.
+ * Then it returns to the caller right here; else on with the stock call. */
+__attribute__((naked)) void scope_chan_save(void)
+{
+    __asm__ volatile("push {r4, lr}\n bl scope_rec_borrowed\n pop.w {r4, lr}\n cbz r0, 1f\n pop {r4, pc}\n"
+                     "1: b tone_mbox_flush_pending\n");
 }
 
 /* ---------------- display (task_p12) ---------------- */
@@ -1228,7 +1364,7 @@ void scope_render(void)
 {
     install();
     if (!is_open()) {
-        if (S->magic == MAGIC && S->state != ST_IDLE && screen_id == SCOPE_ID) return;   /* p10 at work */
+        if (live() && S->state != ST_IDLE && screen_id == SCOPE_ID) return;   /* p10 at work */
         scope_next_render();
         return;
     }

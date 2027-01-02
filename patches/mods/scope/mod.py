@@ -8,7 +8,7 @@ from unicorn import UC_HOOK_MEM_WRITE
 from unicorn.arm_const import UC_ARM_REG_SP
 
 NAME = "scope"
-VERSION = 2
+VERSION = 5
 RAM = 2608                        # struct state (24 waterfall rows, 40 signals)
 RAM_BOOT = 1088                   # struct boot: peak trace, scan task stack (see hwtest.py)
 SOURCES = ["scope.c"]
@@ -22,6 +22,21 @@ HOOKS = [
     dict(site=0x0807BDDA, orig="00db", asm=".short 0xd100",
          why="battery_monitor_step: skipped when screen_id >= 0x21 -> only at 0x21 (blt -> bne): volume knob and battery "
              "check go on in the scope"),
+    # Listening: FM or DMR
+    dict(site=0x080855BE, orig="90f84900", asm="b.w {scope_digi_monitor}",
+         why="digi_monitor_get: both slots, calls to anyone, while the scope listens"),
+    dict(site=0x08066FC4, orig="90f84900", asm="b.w {scope_digi_monitor}", why="slot_follow_option_get: the same"),
+    dict(site=0x08068BCE, orig="00780b28", asm="bl {scope_call_screen}",
+         why="dmr_call_screen_show: not over the scope"),
+    dict(site=0x0808943A, orig="fff7caff", asm="bl {scope_tx_switch}",
+         why="sct_link_request -> sct_tx_switch_digital: not for a transmission that is refused next"),
+    dict(site=0x08089440, orig="fff76aff", asm="bl {scope_tx_allowed}",
+         why="sct_link_request -> dmr_call_type_allowed: no automatic transmission while the scope listens"),
+    # Nothing the scope borrows may reach the flash
+    dict(site=0x08027138, orig="53f086fe", asm="bl {scope_settings_write}",
+         why="settings_save_nand -> nand_write: dual watch and power save as the user set them"),
+    dict(site=0x08023884, orig="e6f7e6fa", asm="bl {scope_chan_save}",
+         why="chan_rec_save_current: skipped while cur_chan_rec is the listening record"),
     # Key function 55 "Predicting" (the scope's entry) is hidden by stock in every key picker and
     # scrubbed from the settings at load; these four byte patches make it selectable and keep it.
     dict(site=0x08050882, orig="3728", asm="cmp r0, #0xff",
@@ -172,7 +187,7 @@ def test(e, m, fw):
 
     def vfo_mr(e):
         log["vm"].append(1)
-        if vm_works[0]: e.w8(RS + 0x15, 1 - e.r8(RS + 0x15))
+        if vm_works[0] and not e.r8(fw["popup_id"]) and not e.r8(RS + 0x21): e.w8(RS + 0x15, 1 - e.r8(RS + 0x15))
 
     def reload(e):
         log["reload"].append(1)
@@ -488,7 +503,7 @@ def test(e, m, fw):
     tmp = e.r32(fw["cur_chan_rec"])
     assert st() == ST_LISTEN and tmp == S + O_CUR and tmp % 4 == 0 and log["apply"] == [tmp] and log["cmd"] == [1]
     r = e.read(tmp, 128)
-    assert r[:4] == bcd(46256250) and r[8] == 0x00 and r[9] == 0 and r[0x19] == 5 and r[0x1A] == 5 and r[0x21] == before[0x21] & ~0x20 and before[0x21] & 0x20 and r[0x23:] == before[0x23:]
+    assert r[:4] == bcd(46256250) and r[8] == 2 and r[9] == 0 and r[0x19] == 5 and r[0x1A] == 5 and r[0x21] == before[0x21] & ~0x2C | 0x10 and before[0x21] & 0x20 and r[0x23:] == before[0x23:]
     assert e.read(CHA, 128) == before and R[0x5A] == 0x0CDD
     assert (e.r32(fw["rx_freq_a"]), e.r32(fw["rx_freq_b"])) == (46256250,) * 2 and log["sel"][-2:] == [1, 2]
     # the APRS board (UVII) finishes a packet meanwhile: stock's own gate drops it, so no popup takes the screen
@@ -506,6 +521,54 @@ def test(e, m, fw):
     for lvl, up in ((3, 56), (1, 56), (5, 52), (0, None)):
         e.write(RS + 9, bytes([lvl, lvl])); R[0x48] = stock = 46 << 7 | 43; call("scope_service")
         assert R[0x48] == (up << 7 | up - 3 if up else stock), (lvl, hex(R[0x48]))
+    # 8b. FM or DMR, as the baseband reports it
+    LINK, EVS, EVC = fw["dmr_link_state"], fw["sct_ev_slot_found"], fw["sct_ev_dmr_cc"]
+    dig = [0]; e.stub(fw["chan_is_digital"], lambda e: dig[0])
+    look = lambda n=1: ([call("scope_service") for _ in range(n)], render())[1]
+    def dmr_call(cc, typ, grp, dst, src, slot):
+        st_ = bytearray(20); st_[0], st_[3], st_[4], st_[17] = 1, 1, typ, (slot - 1) << 6; st_[5:9] = bytes.fromhex("%08d" % src)
+        e.write(LINK, st_); e.w8(fw["dmr_rx_dst_group"], grp); e.write(fw["dmr_rx_dst_be24"], dst.to_bytes(3, "big")); e.w8(EVC, cc); e.w8(EVS, 0x8F)
+    e.w8(EVS, 0x8F); e.w8(EVC, 9); key(KNOB_CW); key(KNOB_CCW)     # reports of the frequency before: not believed
+    assert "RSSI" in look(6)[1] and e.r8(EVS) == 0 and e.r8(EVC) == 0xFF
+    e.w8(EVS, 0x83); t = look(); assert t[1].endswith("DMR") and "#:scan" in t[2], t
+    e.w8(fw["dmr_cc_rx"], 1); e.w8(EVC, 6); t = look()
+    assert t[1].endswith("DMR CC6") and "#:scan" in t[2] and e.r8(fw["dmr_cc_rx"]) == 6, t
+    dmr_call(6, 2, 1, 2631, 3112345, 2); t = look(); shot("6_dmr"); assert t[2] == "TS2 TG2631 3112345", t
+    dmr_call(15, 0x13, 0, 16777215, 16777215, 1); t = look(); assert t[1].endswith("DMR CC15") and t[2] == "ID16777215 16777215", t
+    dmr_call(6, 4, 1, 99, 99, 1); assert look()[2] == "ID16777215 16777215", "a data call taken for a voice call"
+    dig[0] = 0; e.w8(fw["rx_audio_open"], 1); t = look(); assert t[1].endswith("FM") and "#:scan" in t[2], t
+    dig[0] = 1; e.w8(EVC, 3); assert look()[1].endswith("DMR CC3"); e.w8(fw["rx_audio_open"], 0); e.write(LINK, bytes(20))
+    assert e.read(tmp, 128) == r, "the record was written over"
+    # 8c. stock while listening, and the same with the scope in any other state: both slots and every call heard, no
+    # transmission by itself, no call screen, nothing borrowed saved
+    e.w32(fw["rf_chan_rec"], tmp); sent, page = [], []
+    for n_ in ("sct_link_enter", "sct_leave_standby"): e.stub(fw[n_], lambda e: sent.append("enter"))
+    e.stub(fw["sct_tx_switch_digital"], lambda e: sent.append("switch")); e.stub(fw["sct_tx_admit_check"], lambda e: 0)
+    e.stub(fw["slot_follow_tx_pick"], lambda e: 0)
+    e.stub(fw["nand_write"], lambda e: page.append((e.arg(0), e.read(e.arg(1), min(e.arg(2), 256)))))
+    for n_ in ("nand_blk_is_active", "nand_erase_block", "spiflash_read_span", "nand_blk_active_set", "nand_blk_stale_set", "tone_mbox_flush_pending"):
+        e.stub(fw[n_], lambda e: 0)
+    def stock():
+        out = [e.call(fw["digi_monitor_get"]), e.call(fw["slot_follow_option_get"])]
+        sent.clear(); e.write(LINK, bytes(20)); out += [e.call(fw["sct_link_request"], 2, 7) & 0xFFFFFFFF, list(sent)]
+        sent.clear(); e.write(LINK, bytes(20)); e.call(fw["sct_link_request"], 1, 2); out.append("enter" in sent)
+        scr = e.r8(fw["screen_id"]); e.call(fw["dmr_call_screen_show"], 1); out.append(e.r8(fw["screen_id"]) == scr); e.w8(fw["screen_id"], scr)
+        page.clear(); e.call(fw["settings_save_nand"]); s_ = page[0][1]; out.append((s_[0x2D], s_[0x0B]))
+        page.clear(); e.call(fw["chan_rec_save_current"]); out.append(len(page) > 0)
+        return out
+    e.w8(RS + 0x34, 0); e.w8(RS + 0x49, 0); e.w8(fw["factory_test_mode"], 0); held = (e.r8(RS + 0x2D), e.r8(RS + 0x0B))
+    assert held == (0, 0) and stock() == [2, 2, 0xFFFFFFFF, [], True, True, (1, 1), False], stock()
+    assert (e.r8(RS + 0x2D), e.r8(RS + 0x0B)) == held and e.read(tmp, 128) == r
+    # restarted while listening: RAM kept, no task, so all of it is stock's again
+    prio = e.r32(fw["OSTCBPrioTbl"] + 60); e.w32(fw["OSTCBPrioTbl"] + 60, 0); e.w8(fw["screen_id"], 0); e.w32(fw["cur_chan_rec"], CHA)
+    got = stock(); assert got[:2] == [0, 0] and got[2] != 0xFFFFFFFF and "enter" in got[3] and got[4:] == [True, False, (0, 0), True], got
+    call("scope_ptt"); assert log["ptt"], "PTT dead after a restart"; log["ptt"].clear()
+    e.w8(RS + 0x2D, 1); page.clear(); e.call(fw["settings_save_nand"]); assert page[0][1][0x2D] == 1; e.w8(RS + 0x2D, 0)
+    e.w32(fw["OSTCBPrioTbl"] + 60, prio); e.w8(fw["screen_id"], SCOPE_ID); e.w32(fw["cur_chan_rec"], tmp)
+    keep = e.r8(S + O_STATE), e.r8(S + O_ACQ); e.w8(S + O_STATE, ST_IDLE); e.w8(S + O_ACQ, 0); e.w8(fw["screen_id"], 0); e.w32(fw["cur_chan_rec"], CHA)
+    got = stock(); assert got[:2] == [0, 0] and got[2] != 0xFFFFFFFF and "enter" in got[3] and got[4:] == [True, False, (0, 0), True], got
+    e.w8(S + O_STATE, keep[0]); e.w8(S + O_ACQ, keep[1]); e.w8(fw["screen_id"], SCOPE_ID); e.w32(fw["cur_chan_rec"], tmp)
+    for k_ in ("post", "apply", "cmd", "dly"): log[k_].clear()
     # the knob: 2.5 kHz clicks that move only the synthesizer (no channel change = no gap in the audio)
     log["apply"].clear(); log["cmd"].clear(); r30 = R[0x30]
     key(KNOB_CW); f = 46256500
@@ -573,12 +636,49 @@ def test(e, m, fw):
     reopen(14552000); passes(); key(HASH); assert left(2000, 1)[0] == ST_LISTEN, "closed while someone listens"
     assert left(620, 0) == (ST_IDLE, 0) and e.read(CHA, 128) == before and e.r32(fw["cur_chan_rec"]) == CHA
 
-    # P2 while listening = into the VFO and out; channel mode goes through the stock V/M toggle; refused: dropped
-    for mode, works, want, vm in ((1, True, 14694000, []), (0, True, 14694000, [1]), (0, False, None, [1])):
-        e.write(CHA, before); e.w8(RS + 0x15, mode); vm_works[0] = works; log["vm"].clear()
-        reopen(14552000); passes(); e.w32(S + O_CURSOR, 14694000); key(HASH); key(P2)
-        assert st() == ST_IDLE and e.r8(fw["screen_id"]) == 0 and log["vm"] == vm
-        assert e.read(CHA, 4) == (bcd(want) if want else before[:4]) and e.read(CHA + 4, 124) == before[4:]
+    # P2 while listening = what is heard into VFO A, selected and saved, and out. From side B or a memory channel stock's
+    # own switches run first; where they refuse nothing is written
+    def ab(e):
+        log["vm"].append(2)
+        if vm_works[0] and not e.r8(RS + 0x21): e.w8(RS + 0x2C, 1 - e.r8(RS + 0x2C))
+    e.stub(fw["key_pf_main_ch_switch"], ab)
+    e.stub(fw["ui_popup_close"], lambda e: e.w8(fw["popup_id"], 0))
+    KEEP = [0, 1, 2, 3, 8, 9, 0x19, 0x1A, 0x20, 0x21, 0x7C, 0x7D, 0x7E, 0x7F]
+    old = bytearray(before); old[8] = 0x54; old[9] = 0x11; old[0x19] |= 0x10; old[0x1A] |= 0x10; old[0x20] = 1; old[0x21] = 0x2D; old = bytes(old)
+    getters = lambda: (e.call(fw["digi_monitor_get"]), e.call(fw["slot_follow_option_get"]))
+    other = e.read(CHB, 128); e.w8(RS + 0x49, 0); dig[0] = 0
+    H_FM, H_DMR = 1, 2
+    for side, mode, works, vm, (hm, cc, slot, dst), typ in (
+            (0, 1, True, [], (H_FM, 0, 0, 0), 0), (0, 0, True, [1], (H_DMR, 6, 2, 2631), 1), (1, 1, True, [2], (H_DMR, 11, 1, 99), 1),
+            (1, 0, True, [2, 1], (H_DMR, 255, 0, 0), 1), (0, 1, True, [], (0, 0, 0, 0), 2), (0, 0, False, [1], (H_DMR, 6, 1, 9), None),
+            (1, 1, False, [2], (H_DMR, 6, 1, 9), None)):
+        e.write(CHA, old); e.w8(RS + 0x15, mode); e.w8(RS + 0x16, 1); vm_works[0] = works
+        reopen(14552000); passes(); e.w8(RS + 0x2C, side); e.w32(S + O_CURSOR, 14694000); key(HASH)
+        e.write(S + O_CUR + 128, struct.pack("<IIBBBB", dst, 0x3112345, hm, cc, slot, 1))
+        e.w8(fw["popup_id"], 1); e.w8(RS + 0x21, 1); e.write(fw["vfo_zone_reload"], b"\1\1")    # volume popup, FM radio on, a repeater search before
+        log["vm"].clear(); page.clear(); key(P2); new = e.read(CHA, 128); assert e.r8(RS + 0x21) == 0
+        assert st() == ST_IDLE and e.r8(fw["screen_id"]) == 0 and log["vm"] == vm and e.read(CHB, 128) == other
+        assert (e.r8(RS + 0x2D), e.r8(RS + 0x0B)) == (1, 1)
+        if typ is None:
+            assert new == old and not page, "written although stock refused to switch"; e.w8(RS + 0x2C, 0); continue
+        assert (e.r8(RS + 0x2C), e.r8(RS + 0x15)) == (0, 1)
+        assert new[:4] == bcd(14694000) and new[8] == old[8] & 0x0C | typ and new[9] == 0 and new[0x19] < 16 and new[0x1A] < 16
+        assert new[0x20] == (cc if hm == H_DMR and cc < 16 else 1) and new[0x21] == 0x10 | (slot == 2 if dst else 1), new[0x21]
+        assert any(new[i] != 0 for i in range(0x7C, 128)) == (hm != H_FM) and all(new[i] == old[i] for i in range(128) if i not in KEEP)
+        assert any(a >> 18 == 0xFC0000 >> 18 and new[:64] in d for a, d in page) and any(new[64:] in d for a, d in page), "VFO A not saved"
+        on, off = (2, 2), (0, 0)
+        e.w32(fw["rf_chan_rec"], CHA); assert getters() == (off if hm == H_FM else on)
+        magic = e.r32(S); e.w32(S, 0); assert getters() == (off if hm == H_FM else on), "after a restart"; e.w32(S, magic)
+        if hm == H_FM: e.w8(RS + 0x49, 1); assert getters() == (1, 1), "the user's setting"; e.w8(RS + 0x49, 0)
+        e.w32(fw["rf_chan_rec"], CHB); assert getters() == off, "side B"; e.w32(fw["rf_chan_rec"], CHA)
+        e.w8(RS + 0x15, 0); assert getters() == off, "a memory channel"; e.w8(RS + 0x15, 1)
+        e.write(CHA, bcd(14694500)); assert getters() == off, "another frequency"
+    for f_, t_ in ((16202500, 0), (16197500, 0), (16200000, 2)):    # nothing heard: AIS channels analog, others open
+        e.write(CHA, old); reopen(16240000); e.w32(S + O_CURSOR, f_); key(HASH); key(P2); assert e.r8(CHA + 8) & 3 == t_ and e.read(CHA, 4) == bcd(f_)
+    e.write(CHA, bytes(128)); assert getters() == (0, 0), "an empty record"
+    e.w8(RS + 0x2C, 1); e.w32(fw["rx_freq_b"], 15500000); reopen(14552000); assert 14400000 <= cursor() <= 14800000, "opened at the other side's frequency"
+    key(EXIT); e.w8(RS + 0x2C, 0)
+    assert e.r8(RS + 0x49) == 0
     e.write(CHA, before); e.w8(RS + 0x15, 1); vm_works[0] = True
 
     # 10. knob: a column per detent, faster when spun, clamped to the view
@@ -678,4 +778,4 @@ def test(e, m, fw):
     assert not wide, "too wide, stock drops them: %s" % wide
     return ("Predicting selectable, passthrough, range by frequency, full coverage, signals listed at their frequency, on/off/heard, "
             "re-arm, readback reject, screen pixels, zoom keeps peaks and waterfall, revisits, list, listening on a private record, "
-            "PTT, tune (VFO / channel / refused), knob, eviction, stuck exit, screen loss, all ranges")
+            "PTT, into VFO A (FM / DMR / unknown, side B, channel, refused, saved), knob, eviction, stuck exit, screen loss, all ranges")

@@ -28,7 +28,7 @@ the frequency under the cursor (a magenta line in a strip of smoked glass), its 
 | * | list of the signals in view, by frequency; green = on the air | |
 | 0 | ignore this signal, or stop ignoring it | |
 | Up / Down | change the range | other signal |
-| P2 | zoom in, 1 MHz at the closest | put it in the VFO and leave |
+| P2 | zoom in, 1 MHz at the closest | keep it in VFO A and leave |
 | P1 | zoom out | back to scanning |
 | Exit | leave | back to scanning |
 
@@ -50,10 +50,18 @@ It opens on the narrowest range that holds your frequency:
   second were caught, and about half of those of 0.2 s. A signal heard lately is also looked at in between.
 - Zoomed in, the count, the list and Menu cover only what is in view, and those signals come first when the list is full.
   The others are kept for when you zoom out, and so are the peaks and the waterfall.
-- Listening is plain narrow FM without tones, so not digital. The sweep stands still meanwhile.
+- **Listening plays narrow FM and DMR**, whichever it is, and says so: `FM`, or `DMR CC6` with the colour code. During a DMR
+  call the bottom line shows time slot, talkgroup (`TG`) or called ID (`ID`), and the caller's ID. Any colour code, slot
+  and talkgroup is heard, whatever Digi Monitor is set to. Encrypted calls and other digital modes aren't decoded. FM
+  tones are ignored. The sweep stands still meanwhile.
+- **P2 while listening keeps what you hear:** it goes into VFO A as FM or DMR with its colour code, simplex and without
+  tones, replacing what was there. VFO A is selected and saved, whichever side or channel you came from. DMR put there
+  plays every talkgroup on that frequency even with Digi Monitor off; on any other frequency your Digi Monitor setting
+  counts. If nothing was heard yet it takes both FM and DMR. To leave without touching the VFO, press Exit twice.
+- Otherwise the scope changes no settings: switch the radio off in the middle of it and it comes back as you left it.
 - Left alone for 10 minutes it closes, because the radio can't save power while it is open. It stays open while you
   listen to something. The signals it heard are kept.
-- **PTT does nothing in the scope.** Leave first, or press P2 while listening to take the frequency to the VFO.
+- **PTT does nothing in the scope.** Leave first, or press P2 while listening.
 - **It won't open while AIS is receiving or TNC mode is on** ("AIS is on: no scope"): change the channel or switch TNC
   off first. APRS isn't received while the scope is open.
 - The list holds 40 signals until you switch the radio off; when full, the one silent longest goes. With more than 40

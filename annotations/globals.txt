@@ -430,3 +430,5 @@
 2000A347 factory_option_code    u8[4]  # the 4 characters typed on the MODE item of factory test mode (factory block +0xB); compared by factory_option_code_check
 20009F2C cal_tx_power_vhf       u8[4]  # TX power DAC values 136-174 MHz: low, mid, high, turbo (cal block +0x22)
 200077E0 p12_stk                u32[128] # stack of p12 (display task)
+20001180 dmr_rx_dst_group       u8     # received call: 1 = group, 0 = private (sct_peer_id_set)
+20001181 dmr_rx_dst_be24        u8[3]  # called ID of the received call, talkgroup or radio, big-endian

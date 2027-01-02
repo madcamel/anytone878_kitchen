@@ -72,6 +72,7 @@ void lcd_text_centered(int x0, int x1, int y, int font_h, const char *s, int fla
 /* --- RF / channel (OVERVIEW "RF") --- */
 extern volatile uint32_t rx_freq_a, rx_freq_b;     /* a = main side, b = sub (rf_freq_select_active) */
 extern volatile uint32_t tx_freq_a, tx_freq_b;
+extern uint8_t chan_rec_a[128];                    /* side A channel/VFO record */
 extern uint8_t *volatile cur_chan_rec;             /* main side's channel/VFO record */
 extern void *volatile at1846_bus_sem;              /* OS_EVENT*: AT1846S bus */
 uint32_t at1846_read_reg(uint32_t reg);
@@ -95,6 +96,8 @@ void ui_draw_text_centered(uint32_t font, uint32_t x0, uint32_t x1, uint32_t y0,
                            const uint8_t *txt);   /* (arg roles from the standby painters' calls) */
 void frontend_tune_pwm_write(uint32_t v);          /* RX tracking filter (TIM3 CCR1) */
 extern volatile uint16_t rf_tune_cal_vhf[39], rf_tune_cal_220[6], rf_tune_cal_uhf[13];
+void ui_popup_close(void);
+void key_pf_main_ch_switch(void);                  /* stock A/B switch of the main side (screen 0/9 only) */
 void key_pf_vfo_mr(void);                          /* stock VF/MR toggle of the main side (screen 0/9 only) */
 
 /* --- stock memory scan (driven from task_p14 by scan_tick -> scan_mem_step) --- */
@@ -208,7 +211,17 @@ void rf_cmd_apply_lo(uint32_t cmd);                /* RX side: reloads the chann
 /* --- DMR data calls (mods/dmrmodem/OVERVIEW.md) --- */
 extern volatile uint32_t sct_evt_mask;             /* baseband events pending; b6 = frame in sct_data_latched, b10 = chip wants a frame */
 extern volatile uint8_t  sct_data_latched[29];     /* last received burst: prop, length, payload */
-extern volatile uint8_t  sct_ev_dmr_cc;
+extern volatile uint8_t  sct_ev_dmr_cc;            /* colour code of the last frame */
+extern volatile uint8_t  sct_ev_slot_found;        /* last DMR timing report */
+extern volatile uint8_t  dmr_cc_rx;                /* colour code frames must have */
+extern volatile uint8_t  dmr_call_phase;           /* 1 = a call is being received */
+extern volatile uint8_t  dmr_peer_id_bcd[4];       /* the caller */
+extern volatile uint8_t  dmr_rx_dst_group, dmr_rx_dst_be24[3];   /* who is called: 1 = talkgroup, ID */
+extern volatile uint8_t  rx_audio_open;            /* received audio reaches the speaker, analog or DMR */
+void nand_write(uint32_t addr, const void *buf, uint32_t n);
+void tone_mbox_flush_pending(void);
+int  dmr_call_type_allowed(uint32_t type);         /* -1 = refused */
+void sct_tx_switch_digital(uint32_t want);
 extern volatile uint8_t  dmr_call_type;            /* 4 = data */
 extern volatile uint8_t  dmr_data_tx_block;
 extern volatile uint8_t  dmr_tx_bursts;            /* TX slots after which EXTI0 unkeys a non-voice call */

@@ -44,8 +44,25 @@ A column is up to 1.1 MHz wide, so the knob and # take the signal in the cursor'
 ## Listening
 - The squelch opens within about +-5 kHz only, and of the 5 kHz channels on 2 m four in five lie 2.5 or 5 kHz beside the 12.5 kHz sweep grid. So # starts at the hit's measured centre, and the knob moves 2.5 kHz per click, stopping at listed signals. A spin is held 250 ms at the first one only (`t0`), then runs past the rest until the knob pauses: a hold at each makes busy bands crawl.
 - Knob clicks only move the synthesizer (`retune`): `chan_apply` closes the audio for 100-150 ms each time, this for about 60.
-- `cur_chan_rec` points at a private copy (in `cur[]`, unused meanwhile) made plain narrow FM, so the real record is never written. Its APRS-receive bit (0x21 bit 5) must be off too: with the channel's APRS mute option `rx_audio_route_update` keeps the speaker shut. The same bit makes `aprs_rx_frame_byte` drop the APRS board's packets (UVII), whose popup would close the scope; while sweeping the closed squelch does (`ana_rx_audio_open`). `rx_freq_a` = `rx_freq_b` = the frequency.
+- `cur_chan_rec` points at a private copy (in `cur[]`, unused meanwhile), so the real record is never written: narrow, simplex, no tones, type 2 ("mixed"), either slot. Its APRS-receive bit (0x21 bit 5) must be off too: with the channel's APRS mute option `rx_audio_route_update` keeps the speaker shut. The same bit makes `aprs_rx_frame_byte` drop the APRS board's packets (UVII), whose popup would close the scope; while sweeping the closed squelch does (`ana_rx_audio_open`). `rx_freq_a` = `rx_freq_b` = the frequency.
 - Going back to the sweep must run `chan_apply` + `rf_cmd_post(1)`: otherwise the DMR baseband, left in analog, reports a phantom call on a digital channel and the stock call screen (9) closes the scope.
+
+## FM or DMR (`follow`, every 50 ms)
+- With a type 2 channel the baseband finds out by itself which it is; FM audio then opens up to about 1.2 s later than on an analog channel. The noise reading can't tell: strong DMR reads 28-34, like FM.
+- DMR shows as `sct_ev_slot_found` (timing) and `sct_ev_dmr_cc` (colour code received). Stock drops frames whose colour code isn't `dmr_cc_rx`, so the received one is copied there. The first 6 looks clear both: reports of the previous frequency still come in.
+- Any talkgroup: the two places that read the Digi Monitor setting get 2 while listening (`scope_digi_monitor`); the setting isn't touched.
+- Stock's call screen would close the scope: `scope_call_screen` makes it treat ours like screen 0x0B, where it stays away.
+- The baseband link answers some calls by itself: `scope_tx_allowed` refuses every transmit request (`sct_link_request` type 2) while listening.
+- The call (`struct heard`) lies behind the record in `cur[]`. With a colour code on line 1 there is no room for the level; a line that is too wide isn't drawn at all.
+
+## P2 while listening: into VFO A (`keep`)
+- Selects side A and VFO mode with stock's key functions, which need the standby screen and no popup and, with the broadcast FM radio on, do something else: so the popup is closed and the FM radio switched off first. Where they still refuse, nothing is written. `vfo_zone_reload` (set by stock's repeater search) makes `chan_rec_save_current` do nothing: cleared before the save.
+- Type: what was heard; nothing heard = mixed; AIS channels always analog for the `ais` mod.
+- Digi Monitor is one setting for the whole radio, so it isn't touched. The record's last 4 bytes (0x7C, unused by stock, 0 in every channel, saved with it) hold the frequency in disguise unless FM was heard. `scope_digi_monitor` answers 2 while the radio receives on side A in VFO mode and the two match; any other frequency, channel or side gets the setting. It works without the scope having been opened since power-on. Until the VFO leaves the frequency, switching Digi Monitor off has no effect there.
+- `rx_freq_a` is the selected side's frequency, not side A's.
+
+## Nothing borrowed gets saved
+The mod RAM survives a restart: every check goes through `live()` (the task exists), or leftovers of a session would act on the stock radio. Stock may save at any time. While the scope is open dual watch and power save are 0 in `radio_settings`: `scope_settings_write` puts the user's values into the page on its way to the flash. `chan_rec_save_current` would write the private record into the user's channel or VFO: `scope_chan_save` skips it. Switching off saves neither. Whatever else the scope changes must stay out of `radio_settings` or be added there.
 
 ## Squelch while listening
 Stock's narrow noise threshold (`0x48`, opens < 43 at level 3) keeps strong digital signals silent: in the 12.5 kHz filter they read noise 46-53, empty channels 59-61, FM 26-34. `loosen_squelch` uses stock's 25 kHz formula, capped at 56/53.
@@ -56,5 +73,7 @@ Stock's narrow noise threshold (`0x48`, opens < 43 at level 3) keeps strong digi
 ## Testing
 - `mod.py` test: emulated chip with carriers, noise and filter response. `D878_SCOPE_SHOTS=dir` saves its screens.
 - `hwtest.py`: radio state before/after a full session (must be identical), stock takeover, stack high-water. `scopeview.py`: drive it over USB, list signals, speed, redraw the screen from RAM. `bursttest.py`: HackRF bursts caught (transmits: owner's go-ahead).
-- Reference: 0.5 s bursts 8 of 8 and 0.2 s 5 of 8 in the 5.9 MHz view. Don't poll the radio hard while timing: the USB task preempts the sweep.
+- `keeptest.py`: P2 with a HackRF call, Digi Monitor off, a restart, from side B / a memory channel; puts VFO A and the settings back (transmits: owner's go-ahead).
+- `dmrhack.py`: DMR calls from a HackRF (`dmrsig.py` makes them), handheld and repeater, checks colour code, slot, IDs, audio (transmits: owner's go-ahead). `dmrtest.py`: the same on real signals, receive only; `--save` forces stock's saves while listening, restarts the radio and compares its settings. Use the HackRF for timing: repeaters come and go.
+- Reference: 0.5 s bursts 8 of 8 and 0.2 s 5 of 8 in the 5.9 MHz view. Don't poll the radio hard: the USB task preempts the sweep and `follow`, which then seems to miss DMR.
 - `regprobe/`: register probe kit for settle-time experiments; measure live and dead channels, weak and strong carriers, against a slow (80 ms) reference.

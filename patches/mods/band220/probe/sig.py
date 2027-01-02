@@ -29,5 +29,5 @@ class On:
         s.p = subprocess.Popen(cmd(*s.a) + ['-R'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); s.t = time.time(); time.sleep(1.2); return s
     def __exit__(s, *a):
         s.p.terminate(); s.p.wait(10); time.sleep(.5)
-        if s.call: morse('out/band220/id.iq', s.call); subprocess.run(cmd('out/regtest/id.iq', s.a[1]), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40)
+        if s.call: morse('out/band220/id.iq', s.call); subprocess.run(cmd('out/band220/id.iq', s.a[1]), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40)
         print('on air %.0f s, ID sent: %s' % (time.time() - s.t, bool(s.call)))
