@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""glob.py : name/type RAM globals live (no service restart) and record them in annotations/globals.txt.
+"""globs.py : name/type RAM globals live (no service restart) and record them in annotations/globals.txt.
 
-  glob.py ADDR NAME [TYPE] [comment words...]   one global
-  glob.py < lines                               batch, same format as globals.txt ("addr name type # c")
+  globs.py ADDR NAME [TYPE] [comment words...]   one global
+  globs.py < lines                               batch, same format as globals.txt ("addr name type # c")
   scripts/sct PROG glob ...                     same for a baseband program: 4-digit data addresses, filed in
                                                 the annotations/sct3258/ program that owns the address
-  glob.py --apply                               re-apply the whole globals.txt to the running project
+  globs.py --apply                               re-apply the whole globals.txt to the running project
 
 TYPE: u8 u16 u32 ptr, T[N], or - (label only; default). An existing line for ADDR is replaced; a
 comment is kept unless a new one is given. New addresses go under "# --- unsorted" at the end;
@@ -17,7 +17,7 @@ import sys
 import gh
 import hcfg
 
-SECTION = "# --- unsorted (tools/glob.py)"
+SECTION = "# --- unsorted (tools/globs.py)"
 
 
 def fmt(a, name, typ, comment):

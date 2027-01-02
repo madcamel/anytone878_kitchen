@@ -5,6 +5,7 @@ Every tool imports this instead of hard-coding locations. Overrides via environm
   D878_FW_DIR    directory holding the stock firmware files (default: <root>/firmware)
   D878_API       base URL of scripts/ghidra_serve.py's API (default: http://127.0.0.1:8081/)
   D878_PORT      radio serial port (default: /dev/ttyACM0)
+  D878_CLANG     compiler for the radio code (default: clang-14 if installed, else clang)
   D878_SCT       RE tools work on this SCT3258 baseband program (main voc fac alt boot) instead of the
                  MCU firmware; normally set by scripts/sct
   D878_SCT_API   base URL of the baseband project's API (default: http://127.0.0.1:8083/)
@@ -80,6 +81,29 @@ def in_data(a):
     except ValueError:                  # stack/register refs, e.g. "Stack[-0x1c]"
         return None
     return v if 0x20000000 <= v < 0x20020000 or 0x40000000 <= v < 0x60000000 else None
+
+CLANG_VERSION = 14                  # the pinned image hashes were made with it; other versions generate different code
+
+
+def clang():
+    """The compiler for everything that ends up in the radio: $D878_CLANG, else clang-14, else clang."""
+    import shutil
+    return os.environ.get("D878_CLANG") or shutil.which("clang-%d" % CLANG_VERSION) or "clang"
+
+
+def clang_hint():
+    """For hash mismatch messages: '' if clang() is the right version, else what to do about it."""
+    import re
+    import subprocess
+    try:
+        v = subprocess.run([clang(), "--version"], capture_output=True, text=True).stdout.splitlines()[0]
+    except (OSError, IndexError):
+        v = "not found"
+    if re.search(r"version %d\." % CLANG_VERSION, v):
+        return ""
+    return ("\nThe compiler is the likely cause: %s is \"%s\", but the hashes need clang %d. Install clang-%d or set D878_CLANG."
+            % (clang(), v, CLANG_VERSION, CLANG_VERSION))
+
 
 BASE = 0x08004000                   # app load address (16 KB bootloader below, not in the update file)
 CODE_END = 0x080A0000               # code below, strings/menus/tables above

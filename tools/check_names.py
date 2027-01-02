@@ -3,7 +3,7 @@
 
 Fails on, in every text file of the repo (tracked or new):
   - Ghidra placeholders (function / data / literal-pool / label names ending in an 8-digit address, and
-    the old g_ + address form): name the thing with ren.py / glob.py, or use the name it already has
+    the old g_ + address form): name the thing with ren.py / globs.py, or use the name it already has
 and, in *.md and the comments in annotations/ (MCU addresses only, not the SCT3258 docs):
   - RAM addresses that no entry of globals.txt covers.
 Not sure what it is? Don't name it: `note.py ADDR "UNSURE: what is known, what isn't"` makes the address pass.

@@ -4,7 +4,7 @@ Command-line tools for the radio and its firmware. Run them from the repo root, 
 `.venv/bin/python tools/radio.py info`. The full usage is at the top of each file; most also take `--help`.
 
 **Day to day you need four:** `flash.py` (flash a build), `radio.py` (talk to the radio), `trace.py`
-(understand a function) and `ren.py` / `glob.py` (name what you found).
+(understand a function) and `ren.py` / `globs.py` (name what you found).
 
 Marks: **TX** = can transmit, on the radio or a HackRF. **W** = writes to the radio's flash or saved settings.
 **R** = the radio reboots at the end.
@@ -44,7 +44,7 @@ work on the DMR baseband chip's firmware: `scripts/sct main trace 0834`.
 | `ren.py` | rename functions; run `names_snapshot.py` afterwards |
 | `check_names.py` | fails on unnamed functions and globals in docs, code and annotations (part of the selftest) |
 | `names_snapshot.py` | save the project's function names and boundaries |
-| `glob.py` | name RAM globals |
+| `globs.py` | name RAM globals |
 | `note.py` | add a comment |
 | **Extract tables and caches** | |
 | `dump.py`, then `showrange.py` | save every decompile to `work/cache/` for grepping; view an address range of it (*offline*) |

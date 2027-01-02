@@ -31,6 +31,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "patches"))
 import elflink  # noqa: E402
+import hcfg  # noqa: E402
 
 SRC = HERE.parent / "patches" / "selfflash" / "flasher.c"
 VERSION = 1
@@ -48,7 +49,7 @@ def build(base):
     """Compile + link the flasher at `base` -> (blob, entry address with Thumb bit)."""
     with tempfile.TemporaryDirectory() as tmp:
         o = Path(tmp) / "flasher.o"
-        subprocess.run(["clang", *CFLAGS, "-c", str(SRC), "-o", str(o)], check=True)
+        subprocess.run([hcfg.clang(), *CFLAGS, "-c", str(SRC), "-o", str(o)], check=True)
         blob, syms = elflink.link(o.read_bytes(), base, {})
     return blob, syms["flasher_entry"]
 
