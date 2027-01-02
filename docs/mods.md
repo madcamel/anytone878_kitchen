@@ -34,6 +34,7 @@ area, but nothing calls it.
 patches/mods/<name>/
   mod.py      NAME, VERSION, RAM (bytes), optional RAM_HW_APRS (RAM for --hw-aprs builds), optional RAM_BOOT (bytes), SOURCES (one .c file), HOOKS, test()
   <name>.c    the code; #include "fw.h"
+  bench/      optional: scripts that test or measure the mod on a real radio
 ```
 
 - **Firmware access by name.** `patches/mods/fw.h` declares firmware functions and globals; the
@@ -68,7 +69,7 @@ chains this way with `tnc` or `aprs_rx`.
 | `tnc` | KISS TNC on the USB port, AFSK1200, full-length AX.25 (APRS, BBS, Winlink); main-menu row "TNC Mode" with its own icon; host tool `tools/kiss.py` (`docs/aprs.md`). With the APRS board (UVII, `--hw-aprs`) it receives the board's frames instead | includes `aprs_rx.c` (same demod and hooks), so either/or with `aprs_rx` and `capture`; chains with `ais` |
 | `ais` | AIS receive (ships only) on 161.975/162.025 MHz, shown in the stock APRS popup and inbox (`docs/features.md`) | chains with `tnc` or `aprs_rx`; either/or with `capture`; fits beside `tnc` + `scope` |
 | `capture` | squelch-triggered RX audio recorder for APRS development (`tools/aprscap.py`); D878UV only (doesn't fit the UVII's mod RAM) | either/or with `aprs_rx` and `tnc` |
-| `scope` | signal finder: sweeps a range, lists the signals it hears, spectrum + peaks + waterfall, listen (FM and DMR), put in VFO; open with key function 55 "Predicting" on any PF/P key (`docs/features.md`). PTT is dead while open; without a tune the radio is left exactly as it was (`patches/mods/scope/hwtest.py` diffs it on hardware) | combines with all; refuses to open while `ais` receives or `tnc` mode is on; hooks p10 key/PTT calls and p12 `ui_render` |
+| `scope` | signal finder: sweeps a range, lists the signals it hears, spectrum + peaks + waterfall, listen (FM and DMR), put in VFO; open with key function 55 "Predicting" on any PF/P key (`docs/features.md`). PTT is dead while open; without a tune the radio is left exactly as it was (`patches/mods/scope/bench/hwtest.py` diffs it on hardware) | combines with all; refuses to open while `ais` receives or `tnc` mode is on; hooks p10 key/PTT calls and p12 `ui_render` |
 | `fastscan` | faster memory and VFO scan: a quick RSSI probe skips quiet channels, stock still decides every stop (squelch, tones, resume); the display walks through the channels being checked (`docs/features.md`) | combines with all; hooks `scan_mem_step`/`vfo_step` and the standby painter; 280 B RAM + 312 B boot RAM |
 | `knobmenu` | the channel knob scrolls the menu (screen 0x0D), quick list pickers (0x0F) and screen 0x1C as Down (clockwise) / Up (counter-clockwise); all other screens get the stock knob keys | combines with all; hooks the two `key_post_wait` calls in `encoder_poll` (p14), no RAM |
 | `scanstay` | stopping a memory scan stays on the channel the scan was on (if it is in the current zone) instead of returning to the starting channel (`docs/features.md`) | combines with all; hooks the two `zone_pos_saved` calls in `scan_stop`, no RAM |

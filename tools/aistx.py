@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 import ais
+from kit import hackrf
 
 FS = 2000000                    # HackRF minimum
 LO_OFFSET = 100000              # tune this far below, to keep the LO leakage off the channel
@@ -24,29 +25,11 @@ DEV = 2400                      # GMSK, modulation index 0.5
 ENV_FS = 96000                  # rate the frequency waveform is computed at
 AMP = 100
 OUT = Path(__file__).resolve().parent.parent / "out" / "aistx"
-MORSE = {c: m for c, m in zip(
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/",
-    ".- -... -.-. -.. . ..-. --. .... .. .--- -.- .-.. -- -. --- .--. --.- .-. ... - ..- ...- .-- -..- "
-    "-.-- --.. ----- .---- ..--- ...-- ....- ..... -.... --... ---.. ----. -..-.".split())}
-SIN = [round(AMP * math.sin(2 * math.pi * i / 4096)) & 0xFF for i in range(4096)]
 
 
 def fm(freqs, hold, offset):
     """Frequencies (Hz, each lasting `hold` output samples, fractional) -> int8 IQ bytes."""
-    out = bytearray(2 * int(len(freqs) * hold))
-    k = 4096 / FS
-    phase = 0.0
-    n = 0
-    for i, f in enumerate(freqs):
-        step = (offset + f) * k
-        end = int((i + 1) * hold)
-        while n < end:
-            j = int(phase) & 4095
-            out[2 * n] = SIN[(j + 1024) & 4095]
-            out[2 * n + 1] = SIN[j]
-            phase += step
-            n += 1
-    return out
+    return bytearray(hackrf.fm(freqs, hold, offset, FS, AMP).tobytes())
 
 
 def burst(payload, offset):
@@ -55,16 +38,7 @@ def burst(payload, offset):
 
 def morse(msg, offset, wpm=20):
     """FM tone-keyed Morse (carrier stays on)."""
-    dit = int(1.2 / wpm * 8000)
-    keys = [0] * dit * 3
-    for ch in msg.upper():
-        if ch == " ":
-            keys += [0] * dit * 4
-            continue
-        for e in MORSE[ch]:
-            keys += [1] * dit * (3 if e == "-" else 1) + [0] * dit
-        keys += [0] * dit * 2
-    return fm([3000 * k * math.sin(2 * math.pi * 700 * i / 8000) for i, k in enumerate(keys)], FS / 8000, offset)
+    return hackrf.morse(msg, offset, wpm, FS).tobytes()
 
 
 class Ship:
@@ -186,8 +160,7 @@ def main():
     print("%d bursts, %.0f s + Morse ID, %s (%d MB)%s" %
           (len(sched), a.seconds, path, os.path.getsize(path) >> 20,
            "" if a.jitter else ", %d checked OK" % len(probe)))
-    cmd = ["hackrf_transfer", "-t", str(path), "-f", str(round(a.freq * 1e6) - LO_OFFSET), "-s", str(FS),
-           "-a", "0", "-x", str(a.gain)]
+    cmd = hackrf.tx_cmd(path, round(a.freq * 1e6) - LO_OFFSET, a.gain, [a.freq * 1e6], FS)
     if not a.send:
         print("not transmitted; --send would run: " + " ".join(cmd))
         return

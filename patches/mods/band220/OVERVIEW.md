@@ -15,7 +15,7 @@ Receive 200–286 MHz in VFO and channels, whatever the region byte. Transmit th
 - **No new filter curve is needed.** Stock's 220 table is a straight line from the 174 MHz point to the PWM maximum, not a measurement, but
   RSSI on 222–225 rises all the way to the maximum, so the maximum is the best there is, and 200–222 and 225–286 get the same. Entry 5
   of the table is never filled: 224.0–224.9 computes a PWM above 4095, which the timer treats as full.
-- **Sensitivity is close to 2 m** (`probe/sens.py`, FM quieting, so independent of the RSSI scale; antennas included): 223.46 and 224.90
+- **Sensitivity is close to 2 m** (`bench/sens.py`, FM quieting, so independent of the RSSI scale; antennas included): 223.46 and 224.90
   need 1–8 dB more signal than 145.65 and 147.90, which differ by 4 dB themselves. 222.05 was worse and didn't repeat (raised idle level there).
 - RSSI reads ~20 lower than on VHF for the same signal; idle RSSI falls further above 230 MHz. Nothing above 225 was tested with a signal.
 
@@ -33,8 +33,8 @@ One radio, HackRF beside it, antennas on both (so cross-band numbers carry a few
 - **The UHF transmit path is far worse:** GPIO5 forced high at 222.05 drops the level by more than 30 dB against the VHF path at the same drive (45–54;
   stock's UHF low power is 44, so that drive is enough to open the PA on UHF). Only GPIO5 was changed; the other pins stayed as stock sets them for 220.
 - Untested: real output power and temperature (needs a dummy load and a power meter).
-- To transmit for a test without reflashing: region byte = 14 in RAM (`probe/lib.py`).
+- To transmit for a test without reflashing: region byte = 14 in RAM (`bench/lib.py`).
 
-## probe/
+## bench/
 Run from the repo root with a HackRF: `rx220.py` filter sweep, `sens.py` sensitivity, `recip.py` signal over noise on both bands, `g7.py` stepped key-up under 1.5 s (drive,
 GPIO7, GPIO5, harmonics), `verify.py` check of a flashed image. They transmit: ham bands only, they listen first and need your call sign.

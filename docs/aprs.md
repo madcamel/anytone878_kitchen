@@ -181,7 +181,7 @@ Dual watch works: the demod restarts every time the radio switches to the APRS c
 
 **Verification:** the builder's test plays synthetic AFSK (including 0x7E in the info and
 de-emphasis tilt) through the real hook site and checks what reaches the parser.
-`patches/mods/aprs_rx/replay.py` runs the built image over every recorded burst in `out/aprscap/`
+`patches/mods/aprs_rx/bench/replay.py` runs the built image over every recorded burst in `out/aprscap/`
 and compares the result with `tools/afsk1200.py`. The worst case is about 1000 instructions in one
 interrupt (a frame completing).
 

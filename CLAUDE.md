@@ -29,14 +29,16 @@ scripts, reusable functions, and work on other branches). If something almost fi
 | read or change baseband chip memory; run own code on it | `tools/sct_peek.py`; `tools/sct_run.py` |
 | measure what an RF chip register does | `tools/at1846_noise.py`, `tools/at1846_survey.py` |
 | record the radio's receive audio | `tools/aiscap.py` |
-| transmit from the HackRF (**owner's go-ahead**) | FM tones, DCS: `patches/mods/band220/probe/sig.py`; AIS: `tools/aistx.py` |
+| transmit from the HackRF (**owner's go-ahead**) | `tools/kit/hackrf.py` (tones, DCS, carriers, Morse ID), `tools/kit/dmr.py` (DMR calls); AIS: `tools/aistx.py` |
 | transmit audio from the radio (**owner's go-ahead**) | `tools/txaudio.py` |
 | receive or send DMR data; decode DMR off the air | `tools/dmrmodem.py`; `tools/dmrsniff.py` |
-| drive the scope mod and get a picture of its screen | `patches/mods/scope/scopeview.py` |
+| drive the scope mod and get a picture of its screen | `patches/mods/scope/bench/scopeview.py` |
 | test | the mod you're changing: `patches/modbuild.py MOD`; docs and host tools: `scripts/selftest.sh --quick`; everything, once before merging: `scripts/selftest.sh` |
 
-In your own script: `radio.Radio()` has `peek`, `poke`, `call`, `key`, `mods`; `radio.sym(NAME)` resolves annotation names;
-`aiscap.Cap(r)` calls firmware by name and reaches the RF chip under its bus lock (`bus()`, `chip()`, `retune()`).
+In your own script, build on `radio.Radio()` (`peek`, `poke`, `call`, `u32`... take firmware names: `r.call("chan_apply")`) and
+`tools/kit/`: `chip` (RF chip under its bus lock), `bench` (borrow the radio, always give it back), `hackrf`, `dmr`. Scripts that
+test one mod go in `patches/mods/<mod>/bench/`. A script left in `out/` or `work/` at the end of a session is either moved there
+(or to `tools/`) with a docstring, or deleted.
 
 ## Bootstrapping a fresh checkout
 

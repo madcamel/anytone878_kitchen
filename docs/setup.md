@@ -8,7 +8,7 @@ Tools for reverse engineering and modifying the firmware of the AnyTone AT-D878U
 DMR/analog handhelds, from Linux:
 
 - **A scripted Ghidra project**: one command imports the stock V4.00 firmware and applies all
-  shared annotations (~700 function names, ~60 typed RAM globals, memory map, recovered functions),
+  shared annotations (~1600 function names, ~430 typed globals, memory map, recovered functions),
   so the decompiler reads `if (screen_id == 0xd) menu_open();` instead of `*DAT_xxxxxxxx == '\r'`.
 - **A headless Ghidra service** with a small HTTP API, and command-line tools on top of it
   (decompile, xrefs, call sweeps, menu maps, renaming) that work well from scripts and LLM agents.
@@ -219,7 +219,7 @@ GUI is fine too: open `work/ghidra/d878.gpr` while the service is stopped.
   emulate its code under unicorn before writing. Add its pinned output hash to
   `scripts/selftest.sh`.
 - Commit newly mapped functions and globals (`annotations/`) regularly, not just at the end.
-- Run `scripts/selftest.sh` before pushing.
+- Run `scripts/selftest.sh` before pushing (`--quick` while working on docs and tools).
 
 ## Layout
 
@@ -229,7 +229,8 @@ docs/            debug_channel.md, pc_link.md, ui.md, rf.md, pinout.md, nand.md,
 ghidra_scripts/  Java scripts: bootstrap pipeline + utilities
 patches/         patch builders (+ signature/reference-safety helpers)
 scripts/         setup (runs the others), setup_venv, get_firmware, get_ghidra, fetch_refs, bootstrap, ghidractl/ghidra_serve, selftest
-tools/           Python CLIs (hcfg.py = config, gh.py = API client, radio.py = radio I/O)
+tools/           Python CLIs (hcfg.py = config, gh.py = API client, radio.py = radio I/O); kit/ = shared code for your own scripts
+tests/           run by scripts/selftest.sh
 firmware/  work/  out/  vendor/   local only (git-ignored)
 ```
 

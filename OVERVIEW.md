@@ -30,7 +30,7 @@ Harness for reverse engineering and modifying the AT-D878UV (and UVII) V4.00 fir
 5. **Mapping loop (live, no restart):** `trace.py X` → `xrefs.py X…` → name it (see Rules). Targets accept names or addresses. Fastest role guess: `fnprofile.py depth addr` (needs `menumap.py` and `menuxref.py` run once).
 
 ## Layout
-- `tools/README.md` = what each tool does: add a row for a new tool (the selftest checks). Scripts for testing one mod live in its `patches/mods/<name>/`.
+- `tools/README.md` = what each tool does: add a row for a new tool (the selftest checks). Shared code for host scripts: `tools/kit/`. Scripts for testing one mod live in its `patches/mods/<name>/bench/`. `tests/` = what only the selftest runs (`lint.py` checks imports and undefined names in every script).
 - `annotations/` names.txt, functions.txt (exact bodies), globals.txt, comments.txt. `ghidra_scripts/` bootstrap + utilities. `patches/` builders, `mods/`, `elflink.py`, `modemu.py`. `tools/hcfg.py` = paths/ports/hashes (env `D878_*`), `gh.py` = API client.
 - `docs/ref/SCT3258/` is committed: our write-up plus vendor examples the owner cleared for the repo (leave them in). Rest of `docs/ref/` = third-party, git-ignored, `scripts/fetch_refs.sh`. Grep the `.txt` copies: `at1846s_*`, `rda1846*` (predecessor chip; names undocumented regs), `sct3258_*`, `bk1080_datasheet`, `st7735s_datasheet`; repos `uC-OS2/` (source names match), `stdperiph/` (ST StdPeriph 3.5), `anytone-flash-tools/` (`at-d878uv_memory.md` = codeplug map).
 - Git-ignored: `firmware/`, `work/`, `out/` (builds, dumps with personal data), `vendor/` (incl. `vendor/ghidra` from `scripts/get_ghidra.sh`, which pins version + hash; `GHIDRA_INSTALL_DIR` overrides; extensions such as GhidraMCP are per install), `.venv/`.
@@ -98,7 +98,7 @@ Harness for reverse engineering and modifying the AT-D878UV (and UVII) V4.00 fir
 
 ## RF path (AT1846S; `docs/rf.md`: read it before tuning; registers and chip configuration: `docs/at1846s.md`)
 - RX: AT1846S FM-demods → codec → SCT3258, which never sees RF/IF. PLL locks at 129.85–~180, ~195–280, ~400–570 MHz only.
-- **Bus lock:** host access to the chip must hold `at1846_bus_sem` (`tools/aiscap.py` `Cap.bus()`); never call `chan_apply`/`rf_cmd_post` while holding it. Unlocked access can corrupt the AGC table until a chip reset.
+- **Bus lock:** host access to the chip must hold `at1846_bus_sem` (`tools/kit/chip.py` `Chip.bus()`); never call `chan_apply`/`rf_cmd_post` while holding it. Unlocked access can corrupt the AGC table until a chip reset.
 - **Never write back a register snapshot**; reading 0x70/0x78/0x7B wedges RX, touching 0x10/0x14/0x27 wedges the synth. Restore only what you changed, then a stock retune. Reset recipe without a power cycle: `docs/rf.md`.
 - **Every RX re-entry (`rf_cmd_apply_lo`) reloads the channel profile** and undoes custom chip setup: mods wrap that call in p7 or detect it by reading back a register.
 - **Tuning:** `at1846_set_freq` alone does nothing, and a host retune through `rx_freq_a/b` bypasses the region clamp: never key up after one. `_a`/`_b` = main/sub, not side A/B. Pause power save and dual watch before measuring.
@@ -156,6 +156,6 @@ Harness for reverse engineering and modifying the AT-D878UV (and UVII) V4.00 fir
 - LCD: landscape in software on a portrait panel (`lcd_set_window` swaps x/y; HW scroll moves along x). No readback. LCD shares its data bus with the keypad: **draw only under `lcd_bus_sem`, in p12.**
 
 ## APRS (`docs/aprs.md`)
-- Stock has the whole stack except the demodulator (expected on an external board). `aprs_rx` mod supplies it: AFSK1200 in TIM6 mode 5 on PC0, hands frames to the stock parser and forces `aprs_board_present`=1 (unhides menus; safe: BT paths also check `bt_module_ok`). Dev: `capture` mod + `scripts/aprscapctl`, reference `tools/afsk1200.py`, `patches/mods/aprs_rx/replay.py` (built mod vs reference). `tnc` builds on it.
+- Stock has the whole stack except the demodulator (expected on an external board). `aprs_rx` mod supplies it: AFSK1200 in TIM6 mode 5 on PC0, hands frames to the stock parser and forces `aprs_board_present`=1 (unhides menus; safe: BT paths also check `bt_module_ok`). Dev: `capture` mod + `scripts/aprscapctl`, reference `tools/afsk1200.py`, `patches/mods/aprs_rx/bench/replay.py` (built mod vs reference). `tnc` builds on it.
 - RX: `aprs_rx_frame_byte` → `aprs_rx_frame` 0x2000C10F + ready flag (only if channel APRS Receive, analog, holdoff 0, audio open). `aprs_rx_frame_process` (p14) does FCS, filters, Mic-E, auto-ack, NAND inbox 0x2BC0000 (512 recs), popup screen 0x0C. Stock is stream-delimited: a 0x7E in the info field truncates; inject by writing `aprs_rx_frame` directly and setting ready.
 - TX is MCU-generated: `rf_cmd_post(0x14/15/16)` → `rf_tx_aprs_afsk` keys on `aprs_tx_freq_10hz` (the channel's APRS slot, not the channel) → `aprs_tx_frame_prepare` builds `aprs_tx_frame`; bit pump `afsk_next_bit`/`afsk_bit_advance`.

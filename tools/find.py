@@ -18,7 +18,7 @@ import sys
 
 import hcfg
 
-DIRS = ("tools", "scripts", "patches")
+DIRS = ("tools", "scripts", "patches", "tests")
 SKIP = re.compile(r"(^|/)(\.venv|site-packages|ref)/|/mod\.py$")      # mod.py = the mods themselves: docs/mods.md
 README = "tools/README.md"
 SAME = {"transmit": ["hackrf_transfer", "tx"], "receive": ["rx"], "register": ["reg"], "registers": ["reg"],
@@ -55,11 +55,11 @@ def describe(path, text):
 
 
 def rows():
-    """{tool file name: its row in tools/README.md}"""
+    """{path below tools/: its row in tools/README.md}"""
     out = {}
     for line in (hcfg.ROOT / README).read_text().splitlines():
         if line.startswith("|"):
-            for name in re.findall(r"`([\w.]+\.\w+)`", line.split("|")[1]):
+            for name in re.findall(r"`([\w./]+\.\w+)`", line.split("|")[1]):
                 out[name] = line.split("|")[2].strip()
     return out
 
@@ -90,7 +90,7 @@ def search(words, items):
     curated, out = rows(), []
     for branch, path, text in items:
         summary, doc, funcs = describe(path, text)
-        row = curated.get(path.split("/")[-1], "") if path.startswith("tools/") else ""
+        row = curated.get(path[6:], "") if path.startswith("tools/") else ""
         score, found, hits = 0, 0, {}
         for w in words:
             alts = [w] + SAME.get(w, [])
@@ -115,12 +115,12 @@ def check():
         if not describe(path, text)[0]:
             bad.append("%s: no summary (docstring, or a comment on line 2)" % path)
     for path in git("ls-files", "-co", "--exclude-standard", "--", "tools").splitlines():
-        name = path.split("/")[-1]
+        name = path[6:]
         if (hcfg.ROOT / path).is_file() and name != "README.md" and name not in curated:
             bad.append("%s: not listed in %s" % (path, README))
     bad += ["%s lists %s, which doesn't exist" % (README, n) for n in curated if not (hcfg.ROOT / "tools" / n).exists()]
     for doc in ("CLAUDE.md", "OVERVIEW.md", README):
-        for p in sorted(set(re.findall(r"(?<![\w/.-])(?:tools|scripts|patches|docs)/[\w./+-]*[\w/](?![\w*<{])", (hcfg.ROOT / doc).read_text()))):
+        for p in sorted(set(re.findall(r"(?<![\w/.-])(?:tools|scripts|patches|docs|tests)/[\w./+-]*[\w/](?![\w*<{])", (hcfg.ROOT / doc).read_text()))):
             if not p.startswith("docs/ref/") and not (hcfg.ROOT / p).exists():
                 bad.append("%s names %s, which doesn't exist" % (doc, p))
     print("\n".join(bad) or "ok")

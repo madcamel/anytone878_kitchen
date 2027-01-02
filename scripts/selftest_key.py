@@ -27,17 +27,20 @@ def data(d):
 
 def imports(p):
     for n in ast.walk(ast.parse(p.read_text())):
-        for name in [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module or ""] if isinstance(n, ast.ImportFrom) else []:
+        names = [a.name for a in n.names] if isinstance(n, ast.Import) else \
+            [n.module or ""] + ["%s.%s" % (n.module, a.name) for a in n.names] if isinstance(n, ast.ImportFrom) else []
+        for name in names:
             for d in (p.parent, ROOT / "tools", ROOT / "patches"):
-                q = d / (name.split(".")[0] + ".py")
-                if q.exists(): yield q; break
+                at = d.joinpath(*name.split("."))
+                hit = [q for q in (at.with_suffix(".py"), at / "__init__.py", at.parent / "__init__.py") if name and q.exists()]
+                if hit: yield from hit; break
 
 
 def files(cmd):
     args = [Path(a).resolve() for a in cmd[1:] if Path(a).is_file()]
     build = any(p.name == "modbuild.py" for p in args)
     out = {p for p in (ROOT / "annotations").rglob("*.txt") if p.name != "comments.txt"} | set(args)
-    for d in ("firmware", "tools", "patches", "patches/selfflash", "patches/mods"): out |= data(ROOT / d)
+    for d in ("firmware", "tools", "tools/sct_asm", "patches", "patches/selfflash", "patches/mods"): out |= data(ROOT / d)
     if build: out |= set((ROOT / "out").glob("*_bandunlock_r1_dbg2/*.bin"))      # the baseline mods are built on
     names = {p.parent.name for p in MODS.glob("*/mod.py")}
     mods = ({a for a in cmd if a in names} | ({"snake"} - ({"snake"} if "--no-snake" in cmd else set()))) if build else set()

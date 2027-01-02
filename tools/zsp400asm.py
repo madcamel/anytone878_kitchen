@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """zsp400asm.py FILE.s [ORG]     assemble ZSP400 code, print address, word and source line
-zsp400asm.py selftest            known words, error checks, tools/zsp_crc16.s in the emulator, and, if the baseband
+zsp400asm.py selftest            known words, error checks, tools/sct_asm/zsp_crc16.s in the emulator, and, if the baseband
                                  Ghidra service runs, every instruction of the firmware reassembled from its listing
 
 Syntax = the Ghidra listing (scripts/sct ... ), one instruction per line, plus
@@ -223,7 +223,7 @@ def selftest():
         assert [w for _, w, _ in assemble(src, 100)[0]] == want
     print('ok: known words; bad operands rejected')
 
-    code, sym = assemble((hcfg.ROOT / 'tools/zsp_crc16.s').read_text(), 0x9001)
+    code, sym = assemble((hcfg.ROOT / 'tools/sct_asm/zsp_crc16.s').read_text(), 0x9001)
     rnd = random.Random(1)
     for n in [0, 1, 2] + [rnd.randrange(3, 80) for _ in range(60)]:
         z = Zsp([0] * 65536, [0] * 65536)

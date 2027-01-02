@@ -131,7 +131,7 @@ tool refuses one that would touch it, so a failed update should be repeatable (n
   chip gets it at every normal boot; that transmits fine.
 - **From the running app**: `ram_write_words` (2a4e) writes code RAM when its last argument is 0. It
   sets `%smode` bit 4, which sends the stores to code memory; the vocoder overlay loader uses it every
-  time it runs. Nothing exposes it to the MCU; `code_write` in `tools/sct_ram.s` is our equivalent, so
+  time it runs. Nothing exposes it to the MCU; `code_write` in `tools/sct_asm/sct_ram.s` is our equivalent, so
   with `sct_run.py`'s boot done, new functions can be loaded and called without another reset.
 
 The firmware image is stored scrambled per word (several schemes, all reproduced in
@@ -191,12 +191,12 @@ current hand-off, at `data:0009`, is 72 bits). A table search found no IMBE tabl
 - `tools/zsp400emu.py` — ZSP400 interpreter: every instruction of the ZSP400 manual, no interrupts, peripherals or
   timing. Its docstring lists what is easy to get wrong when reading the firmware.
 - `tools/zsp400asm.py FILE.s [ORG]` — assembler: the syntax of the Ghidra listing plus labels, `li`, `.org`, `.word`,
-  `.equ`; firmware names are known. `tools/zsp_crc16.s` is an example, tested in the emulator and on the chip.
-- `tools/zsp400_test.py` — its tests: firmware routines with known answers and the manual's worked examples.
-- `tools/sct_run.py` — boot the chip in the radio with our code (`tools/sct_ram.s`) in RAM and call it; `rehearse`
+  `.equ`; firmware names are known. `tools/sct_asm/zsp_crc16.s` is an example, tested in the emulator and on the chip.
+- `tests/zsp400_test.py` — its tests: firmware routines with known answers and the manual's worked examples.
+- `tools/sct_run.py` — boot the chip in the radio with our code (`tools/sct_asm/sct_ram.s`) in RAM and call it; `rehearse`
   does it all in the emulator.
 - `tools/sct_compare.py` — runs 152 instruction forms, the branches and circular buffers on pseudo-random values on
-  the chip and in the emulator (`tools/sct_probe.s`) and compares checksums. They agree. Not covered: cycles, interrupts,
+  the chip and in the emulator (`tools/sct_asm/sct_probe.s`) and compares checksums. They agree. Not covered: cycles, interrupts,
   peripherals, sticky flags, a circular pointer that starts outside its buffer (there they differ). Run it after
   changing the emulator.
 - `tools/watchdog.py` — makes the radio power cycle itself if a test hangs it.

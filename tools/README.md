@@ -6,7 +6,7 @@ Command-line tools for the radio and its firmware. Run them from the repo root, 
 **Day to day you need four:** `flash.py` (flash a build), `radio.py` (talk to the radio), `trace.py`
 (understand a function) and `ren.py` / `globs.py` (name what you found).
 
-**Looking for something?** `tools/find.py WORDS` searches these tools, the mods' own test scripts (`patches/mods/*/`) and the
+**Looking for something?** `tools/find.py WORDS` searches these tools, the mods' own test scripts (`patches/mods/*/bench/`) and the
 functions inside them, and names matches on other branches. `tools/find.py --list` shows every script. The selftest fails if a
 file in `tools/` isn't listed here.
 
@@ -75,7 +75,7 @@ work on the DMR baseband chip's firmware: `scripts/sct main trace 0834`.
 
 ## Signal work: APRS, AIS, DMR
 
-Decoders and test gear behind the mods. The AIS mod's own measurement scripts are in `patches/mods/ais/`.
+Decoders and test gear behind the mods. The AIS mod's own measurement scripts are in `patches/mods/ais/bench/`.
 
 | Tool | What it does | |
 |---|---|---|
@@ -86,9 +86,22 @@ Decoders and test gear behind the mods. The AIS mod's own measurement scripts ar
 | `aisrx.py` | AIS: the receiver the `ais` mod implements, for recordings | |
 | `aiscap.py` | AIS: record the radio's receive audio, no special mod needed | |
 | `aistx.py` | AIS: simulated ships from a HackRF, on an amateur frequency | TX |
-| `aisprobe.py` | AIS: compare RF chip settings by packets decoded (HackRF) | TX |
-| `aissweep.py` | AIS: score RF chip settings by bit errors (HackRF) | TX |
 | `dmrsniff.py` | DMR: record a repeater's output and input with a HackRF and decode the bursts (receive only) | |
+
+## Building blocks for your own script
+
+`from radio import Radio`: `peek`, `poke`, `call`, `u8`, `u16`, `u32` take firmware names or addresses, e.g. `r.u32("rx_freq_a")`,
+`r.call("chan_apply")`. Then, from `tools/kit/`:
+
+| File | What it gives you | |
+|---|---|---|
+| `kit/chip.py` | `Chip(r)`: read and write the RF chip under its bus lock, RSSI, retune | |
+| `kit/bench.py` | `quiet(c)`: dual watch and power save off, everything put back afterwards; `listen_on(c, MHz)` | |
+| `kit/hackrf.py` | HackRF: FM tones, DCS, plain carriers, Morse ID; transmit (amateur bands only) and record | TX |
+| `kit/dmr.py` | DMR voice calls as samples for the HackRF, handheld or repeater | |
+| `kit/__init__.py` | summary of the above | |
+
+`patches/mods/ais/bench/soak.py` is a short example of the first two. A script that tests one mod goes in that mod's `bench/` folder.
 
 ## Not run directly
 
@@ -98,8 +111,6 @@ Decoders and test gear behind the mods. The AIS mod's own measurement scripts ar
 | `hcfg.py` | shared paths, ports and firmware hashes, with the environment variables that override them |
 | `gh.py` | client for the Ghidra service |
 | `zsp400emu.py` | small emulator for the baseband chip's processor |
-| `sct_ram.s`, `zsp_crc16.s` | our code for the baseband chip, loaded by `sct_run.py` |
-| `sct_probe.s` | instruction tester used by `sct_compare.py` |
-| `zsp400_test.py` | tests of the emulator, run by `scripts/selftest.sh` |
-| `test_models.py` | D878UV / UVII checks, run by `scripts/selftest.sh` |
+| `sct_asm/sct_ram.s`, `sct_asm/zsp_crc16.s` | our code for the baseband chip, loaded by `sct_run.py` |
+| `sct_asm/sct_probe.s` | instruction tester used by `sct_compare.py` |
 | `ais_eq25k.json` | equalizer weights for `aisrx.py` and the `ais` mod |

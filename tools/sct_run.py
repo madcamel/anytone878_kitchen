@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run our own ZSP400 code on the SCT3258 baseband (V2.01.07BA). Everything is in RAM: the MCU sends the chip a boot
-loader at every reset, and this resets the chip and sends it a copy that also carries tools/sct_ram.s. Nothing is
+loader at every reset, and this resets the chip and sends it a copy that also carries tools/sct_asm/sct_ram.s. Nothing is
 written to the radio's or the chip's flash; switching the radio off and on brings back the stock state.
 
   sct_run.py rehearse          the whole boot and the calls below in the emulator, without a radio
@@ -37,7 +37,7 @@ PC_MODE, LOADED, INIT_FLAGS, INIT_STEPS, INIT_BUSY = 0x200010d4, 0x200011cc, 0x2
 
 def build():
     """-> 1024 loader words with our code in them, {name: chip address}, {address: resident word}"""
-    src = ''.join((hcfg.ROOT / 'tools' / f).read_text() + '\n' for f in ('sct_ram.s', 'zsp_crc16.s')) + 'end:\n'
+    src = ''.join((hcfg.ROOT / 'tools/sct_asm' / f).read_text() + '\n' for f in ('sct_ram.s', 'zsp_crc16.s')) + 'end:\n'
     code, sym = assemble(src, names=firmware_names())
     code = {a: w for a, w, _ in code}
     res = {a: w for a, w in code.items() if a < 0xf800}

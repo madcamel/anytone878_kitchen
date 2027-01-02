@@ -14,10 +14,10 @@ import struct
 import sys
 import time
 import wave
-from contextlib import contextmanager
 from pathlib import Path
 
 import ais
+from kit.chip import Chip
 from radio import Radio
 
 RATE = 38400
@@ -41,57 +41,8 @@ def buffer_for(mods):
 OUT = Path(__file__).resolve().parent.parent / "out" / "aiscap"
 
 
-def names():
-    path = Path(__file__).resolve().parent.parent / "annotations" / "names.txt"
-    return {n: int(a, 16) for a, n in (line.split()[:2] for line in path.read_text().splitlines() if line.strip())}
-
-
-class Cap:
-    def __init__(self, r):
-        self.r, self.f = r, names()
-
-    def u32(self, a):
-        return struct.unpack("<I", self.r.peek(a, 4))[0]
-
-    def w32(self, a, v):
-        self.r.poke(a, struct.pack("<I", v & 0xFFFFFFFF), any_addr=True)
-
-    def call(self, name, *args):
-        return self.r.call(self.f[name], *args)[0]
-
-    @contextmanager
-    def bus(self, page=0):
-        """Hold the firmware's AT1846S bus semaphore for several accesses, with register page `page`
-        selected (0x7F). Page 0 is always selected again before the semaphore is released."""
-        sem = self.u32(BUS_SEM)
-        for _ in range(200):
-            if self.call("OSSemAccept", sem):
-                break
-            time.sleep(0.01)
-        else:
-            raise IOError("AT1846S bus busy")
-        try:
-            try:
-                if page:
-                    self.call("at1846_write_reg", 0x7F, page)
-                yield
-            finally:
-                if page:
-                    self.call("at1846_write_reg", 0x7F, 0)
-        finally:
-            self.call("OSSemPost", sem)
-
-    def chip(self, fn, *args):
-        """One AT1846S access under the bus semaphore."""
-        with self.bus():
-            return self.call(fn, *args) & 0xFFFF
-
-    def retune(self):
-        self.call("sides_reload_freqs")
-        self.call("chan_apply")
-        self.call("rf_cmd_post", 1)
-        time.sleep(0.5)
-
+class Cap(Chip):
+    """kit.chip.Chip plus recording of the radio's receive audio."""
     def snapshot(self, buf, n):
         w = self.w32
         w(TIM1, 0)

@@ -96,7 +96,7 @@ resume a scan exactly as before.
 - **Squelch level:** the cut-off was measured at the squelch level the radio had during testing (a channel
   must read 6 dB over the noise to be checked by the radio). At a much lower squelch level, very weak signals
   that would open your squelch can be skipped. If you run squelch wide open, lower `MARGIN` in
-  `patches/mods/fastscan/fastscan.c` (re-measure with `patches/mods/fastscan/sqsweep.py`).
+  `patches/mods/fastscan/fastscan.c` (re-measure with `patches/mods/fastscan/bench/sqsweep.py`).
 - With priority channels on, stock still checks the priority channel every other step, so expect about half
   the speedup.
 - Not sped up: priority channel checks, and the one step where a VFO scan without a scan range jumps to the

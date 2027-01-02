@@ -29,6 +29,21 @@ MOD_AREA = 0x080E7800   # patches/modbuild.py header
 BOOT_RAM0 = 0x200018A0  # patches/modbuild.py BOOT0: first boot-RAM slice
 
 
+_NAMES, _FUNCS = {}, set()
+
+
+def names():
+    """{name: address} of every function and global in annotations/ (D878UV addresses, functions without the Thumb bit)."""
+    if not _NAMES:
+        for f in ("globals.txt", "names.txt"):
+            for line in (hcfg.ANNOT / f).read_text().splitlines():
+                p = line.split("#")[0].split()
+                if len(p) >= 2:
+                    _NAMES[p[1]] = int(p[0], 16)
+                    if f == "names.txt": _FUNCS.add(p[1])
+    return _NAMES
+
+
 class Radio:
     def __init__(self, port=PORT, timeout=1.0):
         # single user of the port at a time (dump vs. debug sessions)
@@ -65,6 +80,25 @@ class Radio:
         """D878UV address -> the running model's (identity on a D878UV)."""
         self.fw_model
         return a if self._fw[1] is None else self._fw[1].tr(a)
+
+    @staticmethod
+    def addr(x):
+        """A number as it is, a name from annotations/ as its address. peek, poke and call take both."""
+        if not isinstance(x, str):
+            return x
+        try:
+            return names()[x]
+        except KeyError:
+            raise SystemExit("unknown name %r (not in annotations/)" % x)
+
+    def u8(self, a):
+        return self.peek(a, 1)[0]
+
+    def u16(self, a):
+        return struct.unpack("<H", self.peek(a, 2))[0]
+
+    def u32(self, a):
+        return struct.unpack("<I", self.peek(a, 4))[0]
 
     def xfer(self, data, n=None, wait=0.5):
         self.s.reset_input_buffer()
@@ -126,7 +160,8 @@ class Radio:
 
     # ---- debug patch (dbg_hook @0x080065C8) ----
     def peek(self, addr, n, raw=False):
-        """Read n bytes. addr is a D878UV address unless raw (e.g. a pointer read from the radio)."""
+        """Read n bytes. addr is a name or a D878UV address, unless raw (e.g. a pointer read from the radio)."""
+        addr = self.addr(addr)
         addr = addr if raw else self.tr(addr)
         out = b""
         while n:
@@ -140,6 +175,8 @@ class Radio:
         return out
 
     def poke(self, addr, data, any_addr=False, raw=False):
+        """Write bytes (RAM only unless any_addr). addr as for peek."""
+        addr = self.addr(addr)
         addr = addr if raw else self.tr(addr)
         if not any_addr and not (0x20000000 <= addr and addr + len(data) <= 0x20018000):
             raise ValueError("poke outside SRAM refused (use --any)")
@@ -150,6 +187,8 @@ class Radio:
                 raise IOError("poke %08x: bad reply %r" % (addr + i, r))
 
     def call(self, fn, *args, raw=False):
+        """Call a firmware function by name or address, return (r0, r1)."""
+        fn = self.addr(fn) | 1 if isinstance(fn, str) else fn
         fn = fn if raw else self.tr(fn)
         a = list(args) + [0] * (4 - len(args))
         r = self.xfer(bytes([0xD2, 0x64, 0, 0]) + struct.pack("<5I", fn, *a), 12, )
@@ -227,12 +266,7 @@ def sym(x):
         return int(x, 0)
     except ValueError:
         pass
-    for f in ("names.txt", "globals.txt"):
-        for line in (hcfg.ANNOT / f).read_text().splitlines():
-            p = line.split("#")[0].split()
-            if len(p) >= 2 and p[1] == x:
-                return int(p[0], 16) | (1 if f == "names.txt" else 0)
-    raise SystemExit("unknown name %r (not in annotations/)" % x)
+    return Radio.addr(x) | (1 if x in _FUNCS else 0)
 
 
 def main():

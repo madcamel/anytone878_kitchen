@@ -14,7 +14,7 @@ JOBS=${JOBS:-$(nproc)}
 mkdir -p "$ROOT/out"
 T=$(mktemp -d "$ROOT/out/selftest.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
-trap 'for p in $(jobs -p); do pkill -P "$p"; kill "$p"; done 2>/dev/null; wait; exit 130' INT TERM
+trap 'trap "" INT TERM; for p in $(jobs -p); do pkill -P "$p"; kill "$p"; done 2>/dev/null; exit 130' INT TERM
 fail=0; pids=()
 ok()  { echo "  ok    $1"; }
 bad() { echo "  FAIL  $1"; return 1; }
@@ -62,7 +62,7 @@ check ".venv present" test -x "$PY"
 check "python deps import" "$PY" -c "import capstone, keystone, unicorn, serial"
 check "firmware/ D878UV stock image" "$PY" -c "import sys; sys.path.insert(0,'$ROOT/tools'); import hcfg; hcfg.load_fw('uv')"
 uvii && check "firmware/ D878UVII stock image" "$PY" -c "import sys; sys.path.insert(0,'$ROOT/tools'); import hcfg; hcfg.load_fw('uvii')"
-check "all python compiles" "$PY" -m py_compile "$ROOT"/tools/*.py "$ROOT"/patches/*.py "$ROOT"/scripts/*.py
+check "all python compiles" "$PY" "$ROOT/tests/lint.py"
 flush
 
 if [ -z "$QUICK" ]; then
@@ -107,7 +107,7 @@ cached "mods uv --hw-aprs: tnc on board frames (no demod hooks)" \
 	"$PY" -I "$ROOT/patches/modbuild.py" --hw-aprs tnc selfflash
 uvii && check "modbuild refuses aprs_rx on an APRS-board radio (UVII)" sh -c "'$PY' -I '$ROOT/patches/modbuild.py' --model uvii aprs_rx 2>&1 | grep -q 'APRS board'"
 uvii && cached "UVII model: map consistent; band-unlock sites, radio.py translation, flash.py model guard" \
-	"$PY" -I "$ROOT/tools/test_models.py"
+	"$PY" -I "$ROOT/tests/test_models.py"
 cached "selfflash: flasher emulated (USB + flash controller models, both bank1 page sizes)" \
 	"$PY" "$ROOT/tools/selfflash.py" selftest
 check "modbuild refuses capture+aprs_rx (same TIM6 hook)" sh -c "'$PY' -I '$ROOT/patches/modbuild.py' capture aprs_rx 2>&1 | grep -q 'either/or'"
@@ -134,7 +134,7 @@ SCT_HEX=${D878_SCT_HEX:-$("$PY" -c "import sys; sys.path.insert(0, '$ROOT/tools'
 if [ -f "$SCT_HEX" ]; then
 	check "image decrypts; ciphers match the vendor's own code (emulated)" "$PY" "$ROOT/tools/sct_fwunpack.py" selftest "$SCT_HEX"
 	check "zsp400asm.py: known words, CRC-16 in the emulator, firmware reassembled" "$PY" "$ROOT/tools/zsp400asm.py" selftest
-	check "zsp400emu.py: firmware routines with known answers, the manual's examples" "$PY" "$ROOT/tools/zsp400_test.py" "$SCT_HEX"
+	check "zsp400emu.py: firmware routines with known answers, the manual's examples" "$PY" "$ROOT/tests/zsp400_test.py" "$SCT_HEX"
 	check "sct_run.py: boot the baseband with our code, in the emulator" "$PY" "$ROOT/tools/sct_run.py" rehearse
 else
 	flush; echo "  skip  (no SCT3258 update image; only needed to reverse engineer the baseband)"

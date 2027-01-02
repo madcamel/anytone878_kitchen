@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Compare tools/zsp400emu.py with the real chip: every instruction the assembler knows, on pseudo-random registers,
-flags, modes and memory (tools/sct_probe.s), checksum against checksum.
+flags, modes and memory (tools/sct_asm/sct_probe.s), checksum against checksum.
 
   sct_compare.py emulator      only the emulator side: does the tester itself run?
   sct_compare.py boot          put our code on the chip (sct_run.py), then compare; the radio power cycles at the end
@@ -49,7 +49,7 @@ def cases():
 class Side:
     def __init__(self, chip, sym):
         self.run, at = Runner(chip, sym), sym['end'] + 1 & ~1
-        code, self.sym = assemble((hcfg.ROOT / 'tools/sct_probe.s').read_text(), at, firmware_names())
+        code, self.sym = assemble((hcfg.ROOT / 'tools/sct_asm/sct_probe.s').read_text(), at, firmware_names())
         ws = [w for _, w, _ in code]
         assert [a for a, _, _ in code] == list(range(at, at + len(ws))) and at + len(ws) <= 0x2d3, 'tester too big'
         for i in range(0, len(ws), 32): self.run.code_write(at + i, ws[i:i + 32])

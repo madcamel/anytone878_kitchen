@@ -38,5 +38,5 @@ AIS receive (ships only) shown through the stock APRS UI. User guide: `docs/feat
 ## Gotchas
 - **Test ships end up in the owner's APRS inbox** (NAND) when the mod runs on the test frequency: send type 4 reports (counted, never shown), or zero the mod's `wq` (RAM base + 1168) while they are on the air. `aistx.py`'s ships are stored.
 - **Don't poll the radio during reception:** chip-register reads over the debug channel in a loop drop decodes to zero. Read the mod's counters after the transmission.
-- Test tools: `tools/aistx.py` (HackRF ships on 145.650; refuses the AIS channels; transmits only with `--send`; `--error` trims the HackRF's offset), `tools/aiscap.py` (PC0 snapshots), `tools/aisprobe.py`/`aissweep.py` (register sweeps; these transmit). Host scripts touch the chip only inside `aiscap.Cap.bus()`.
+- Test tools: `tools/aistx.py` (HackRF ships on 145.650; refuses the AIS channels; transmits only with `--send`; `--error` trims the HackRF's offset), `tools/aiscap.py` (PC0 snapshots), `patches/mods/ais/bench/aisprobe.py`/`aissweep.py` (register sweeps; these transmit). Host scripts touch the chip only inside `aiscap.Cap.bus()`.
 - PTT refusal verified only in emulation.
