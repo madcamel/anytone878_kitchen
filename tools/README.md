@@ -28,6 +28,7 @@ channel, which every image built here has. The port is `/dev/ttyACM0`; set `D878
 | `kiss.py` | control the `tnc` mod: on/off, status, send and receive packets | TX |
 | `dmrmodem.py` | the radio as a DMR modem (`dmrmodem` mod): monitor, text messages, UDP, ping, network adapter | TX |
 | `watchdog.py` | restart the radio from the PC, set its clock; in scripts, `Guarded()` instead of `Radio()` makes a hung radio power cycle itself | R |
+| `taskmap.py` | every RTOS task on the running radio and the calls it waits in | R |
 | `selfflash.py` | back end of `flash.py`, plus developer commands; to flash, use `flash.py` | W R |
 
 ## Reverse engineering the main firmware
@@ -41,6 +42,7 @@ work on the DMR baseband chip's firmware: `scripts/sct main trace 0834`.
 | `trace.py` | start here: a function's callers, callees, globals and decompile in one go |
 | `xrefs.py` | who reads, writes or calls something, by name or address |
 | `fnprofile.py` | guess what an unnamed function is about from its callees, strings and menus |
+| `topunnamed.py` | unnamed functions ranked by number of callers: what to name next |
 | `decr.py` / `dec.py` | decompile: in full / only the first N lines, compact |
 | `disas.py` | disassembly of a function |
 | `ramref.py` | who touches a RAM address, including as a field of a struct (`-r`) |
