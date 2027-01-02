@@ -33,7 +33,7 @@ scripts, reusable functions, and work on other branches). If something almost fi
 | transmit audio from the radio (**owner's go-ahead**) | `tools/txaudio.py` |
 | receive or send DMR data; decode DMR off the air | `tools/dmrmodem.py`; `tools/dmrsniff.py` |
 | drive the scope mod and get a picture of its screen | `patches/mods/scope/scopeview.py` |
-| check everything | `scripts/selftest.sh` |
+| test | the mod you're changing: `patches/modbuild.py MOD`; docs and host tools: `scripts/selftest.sh --quick`; everything, once before merging: `scripts/selftest.sh` |
 
 In your own script: `radio.Radio()` has `peek`, `poke`, `call`, `key`, `mods`; `radio.sym(NAME)` resolves annotation names;
 `aiscap.Cap(r)` calls firmware by name and reaches the RF chip under its bus lock (`bus()`, `chip()`, `retune()`).

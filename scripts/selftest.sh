@@ -2,6 +2,12 @@
 # Harness self-test. Offline checks always run; API checks run if scripts/ghidractl is up.
 # Exit status 0 = all passed. Checks run in parallel (JOBS=n, default: all cores; JOBS=1 = one by one)
 # and print in order. A check that needs another one's output goes after a `flush`.
+#   selftest.sh            everything; builds and emulations whose inputs haven't changed since they last passed are
+#                          skipped and shown as "unchanged" (scripts/selftest_key.py says what counts as an input)
+#   selftest.sh --quick    only what builds no firmware (seconds): for changes to docs, names and host tools
+#   selftest.sh --fresh    everything, nothing skipped
+QUICK=; FRESH=
+for a in "$@"; do case $a in --quick) QUICK=1;; --fresh) FRESH=1;; *) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 2;; esac; done
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PY=$ROOT/.venv/bin/python
 JOBS=${JOBS:-$(nproc)}
@@ -26,6 +32,23 @@ flush() {
 }
 check() { job run_check "$@"; }
 run_check() { local desc=$1; shift; if "$@" >/dev/null 2>&1; then ok "$desc"; else bad "$desc"; fi; }
+# cached DESC CMD...: like check, but skipped if it passed before with the same inputs and the images it wrote are intact
+CACHE=$ROOT/out/.selftest
+cached() { job run_cached "$@"; }
+key() { "$PY" "$ROOT/scripts/selftest_key.py" "$@"; }
+hit() { [ -z "$FRESH" ] && [ -n "$1" ] && [ -f "$CACHE/$1" ] && { [ ! -s "$CACHE/$1" ] || sha256sum --status -c "$CACHE/$1"; } 2>/dev/null; }
+# remember KEY LOG CMD...: record a pass with the images named in its log, unless an input changed while it ran
+remember() {
+	local k=$1 log=$2 t; shift 2
+	[ -n "$k" ] && [ "$(key "$@")" = "$k" ] || return 0
+	mkdir -p "$CACHE"; t=$(mktemp "$CACHE/tmp.XXXXXX") && sed -nE 's/^wrote (.*)  sha256 ([0-9a-f]{64}).*/\2  \1/p' "$log" >"$t" && mv "$t" "$CACHE/$k"
+}
+run_cached() {
+	local desc=$1 k log; shift; k=$(key "$@")
+	hit "$k" && { ok "$desc (unchanged)"; return; }
+	log=$(mktemp "$T/log.XXXXXX")
+	if "$@" >"$log" 2>&1; then ok "$desc"; remember "$k" "$log" "$@"; else bad "$desc"; fi
+}
 sha() { sha256sum "$1" 2>/dev/null | cut -c1-64; }
 
 [ -x "$PY" ] || { echo "no .venv: run scripts/setup.sh"; exit 1; }
@@ -42,11 +65,13 @@ uvii && check "firmware/ D878UVII stock image" "$PY" -c "import sys; sys.path.in
 check "all python compiles" "$PY" -m py_compile "$ROOT"/tools/*.py "$ROOT"/patches/*.py "$ROOT"/scripts/*.py
 flush
 
+if [ -z "$QUICK" ]; then
 echo "patch builds (each builder emulates its stubs before writing)"
 build() { job run_build "$@"; }
 run_build() {  # name, expected sha256, output, command...
-	local n=$1 want=$2 f=$3; shift 3
-	if "$@" >/dev/null 2>&1 && [ "$(sha "$f")" = "$want" ]; then ok "$n"; else bad "$n (got $(sha "$f" | cut -c1-12))"; fi
+	local n=$1 want=$2 f=$3 k; shift 3; k=$(key "$@")
+	hit "$k" && [ "$(sha "$f")" = "$want" ] && { ok "$n (unchanged)"; return; }
+	if "$@" >/dev/null 2>&1 && [ "$(sha "$f")" = "$want" ]; then ok "$n"; remember "$k" /dev/null "$@"; else bad "$n (got $(sha "$f" | cut -c1-12))"; fi
 }
 build "band-unlock r1 D878UV" 88bd6a332dfb14ecebc1d480ede44a91a4270a81cbd51121165ecfedfaa3a4d9 \
 	"$ROOT/out/D878UV_V4.00_bandunlock_r1/D878UV_V4.00_bandunlock_r1.bin" "$PY" "$ROOT/patches/mkpatch_bandunlock.py" uv
@@ -69,26 +94,26 @@ build "mods: baseline + ais" 14a03c718c26cdd924858b4acd3939d7eaa7c7797b98947af04
 build "mods: baseline + tnc + ais + scope (chained hooks)" 14f8535798d108f45d273e25fa14fe49890c959f8e5d9bb36bf9516d8dabac5d \
 	"$ROOT/out/D878UV_V4.00_nosnake_base+tnc+ais+scope/D878UV_V4.00_nosnake_base+tnc+ais+scope.bin" "$PY" "$ROOT/patches/modbuild.py" --no-snake tnc ais scope
 for model in $MODELS; do
-	check "mods $model: tnc ais scope knobmenu fastscan scanstay selfflash (each test emulated on the $model image)" \
+	cached "mods $model: tnc ais scope knobmenu fastscan scanstay selfflash (each test emulated on the $model image)" \
 		"$PY" -I "$ROOT/patches/modbuild.py" --model $model tnc ais scope knobmenu fastscan scanstay selfflash
 done
 for model in $MODELS; do
-	check "mods $model: the same with dmrmodem, finevol, volts, novoiceid and band220" \
+	cached "mods $model: the same with dmrmodem, finevol, volts, novoiceid and band220" \
 		"$PY" -I "$ROOT/patches/modbuild.py" --model $model tnc ais scope knobmenu fastscan scanstay dmrmodem finevol volts novoiceid band220 selfflash
 done
-check "snake: a whole board played to the end (without any other mod)" \
+cached "snake: a whole board played to the end (without any other mod)" \
 	env D878_SNAKE_FULL=1 "$PY" "$ROOT/patches/modbuild.py" snake
-check "dmrmodem.py: packets, texts, TCP filter, sending rules (host code)" "$PY" "$ROOT/tools/dmrmodem.py" selftest
-check "mods uv --hw-aprs: tnc on board frames (no demod hooks)" \
+cached "mods uv --hw-aprs: tnc on board frames (no demod hooks)" \
 	"$PY" -I "$ROOT/patches/modbuild.py" --hw-aprs tnc selfflash
 uvii && check "modbuild refuses aprs_rx on an APRS-board radio (UVII)" sh -c "'$PY' -I '$ROOT/patches/modbuild.py' --model uvii aprs_rx 2>&1 | grep -q 'APRS board'"
-uvii && check "UVII model: map consistent; band-unlock sites, radio.py translation, flash.py model guard" \
+uvii && cached "UVII model: map consistent; band-unlock sites, radio.py translation, flash.py model guard" \
 	"$PY" -I "$ROOT/tools/test_models.py"
-check "selfflash: flasher emulated (USB + flash controller models, both bank1 page sizes)" \
+cached "selfflash: flasher emulated (USB + flash controller models, both bank1 page sizes)" \
 	"$PY" "$ROOT/tools/selfflash.py" selftest
 check "modbuild refuses capture+aprs_rx (same TIM6 hook)" sh -c "'$PY' -I '$ROOT/patches/modbuild.py' capture aprs_rx 2>&1 | grep -q 'either/or'"
 flush
 uvii || echo "  skip  (no D878UVII firmware; only needed to build for that model)"
+fi
 
 echo "offline tools"
 check "everything cited is named (tools/check_names.py lists what isn't)" "$PY" "$ROOT/tools/check_names.py"
@@ -100,6 +125,7 @@ check "flash.py --help" "$PY" "$ROOT/tools/flash.py" --help
 check "txaudio.py --help" "$PY" "$ROOT/tools/txaudio.py" --help
 check "scope.py --help" "$PY" "$ROOT/tools/scope.py" --help
 check "afsk1200 reference decoder selftest" "$PY" -I "$ROOT/tools/afsk1200.py" --selftest
+check "dmrmodem.py: packets, texts, TCP filter, sending rules (host code)" "$PY" "$ROOT/tools/dmrmodem.py" selftest
 check "AIS reference codec selftest" "$PY" "$ROOT/tools/ais.py" --selftest
 flush
 
@@ -159,5 +185,6 @@ else
 	echo "  skip  (service not running)"
 fi
 flush
+[ -n "$QUICK" ] && echo "(--quick: no firmware was built or emulated)"
 [ $fail = 0 ] && echo "ALL PASSED" || echo "SOME CHECKS FAILED"
 exit $fail
