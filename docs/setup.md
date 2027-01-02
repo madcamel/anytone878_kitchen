@@ -31,7 +31,7 @@ firmware (hardware, tasks, RF, DMR chip protocol), written for AI coding agents 
 
 ## Requirements
 
-- Linux, Python 3.10+, `curl`, `clang` (any recent version; compiles mods); `pdftotext` (poppler-utils) for the reference docs.
+- Linux, Python 3.10+, `curl`, `clang-14` (compiles mods; other versions generate different code, and the pinned image hashes then don't match. The tools take `$D878_CLANG`, else `clang-14`, else `clang`); `pdftotext` (poppler-utils) for the reference docs.
 - The stock firmware package (AnyTone D878UV V4.00, 2025-07-25), which is downloaded from the distributor or supplied by you: see `firmware/README.md`.
 - For radio work: the AnyTone USB programming cable, and read/write access to the serial device
   (see [Serial port access](#serial-port-access-linux) below).
@@ -164,7 +164,7 @@ tools/decr.py menu_open_addr...    # full decompile
 tools/fnprofile.py 3 0x0800d8a8    # what is this function about? (callees, strings, menus)
 tools/trace.py aprs_rx_frame_byte  # callers, callees, globals touched, decompile (+ unnamed callees)
 tools/xrefs.py -w screen_id        # who writes a global (names or addresses)
-tools/glob.py 20000F4A aprs_rx_frame_ready u8 "comment"   # name a global, live + globals.txt
+tools/globs.py 20000F4A aprs_rx_frame_ready u8 "comment"   # name a global, live + globals.txt
 tools/ramref.py 0x20000951         # who touches screen_id (-r N: also as a struct field)
 tools/txaudio.py --tts "N0CALL test" --yes   # transmit audio through the USB link (docs/tx_audio.md)
 tools/callsweep.py 0x0807A6FC      # every AT1846S register write with its constant args
@@ -205,8 +205,8 @@ GUI is fine too: open `work/ghidra/d878.gpr` while the service is stopped.
   (function names), `functions.txt` (exact function boundaries), `globals.txt` (RAM variable
   names/types) and `comments.txt`. Your local Ghidra project is rebuilt from them, so everyone's
   project is identical. After renaming, run `tools/names_snapshot.py` (writes names + functions);
-  name globals with `tools/glob.py` (applies live and updates `globals.txt`; after a `git pull`,
-  `tools/glob.py --apply` brings your project up to date); export
+  name globals with `tools/globs.py` (applies live and updates `globals.txt`; after a `git pull`,
+  `tools/globs.py --apply` brings your project up to date); export
   comments with `ghidra_scripts/ExportComments.java`.
 - **Skipping the bootstrap:** `scripts/project_pack.sh export` writes the analyzed project as a
   `.gzf`; the other person runs `scripts/project_pack.sh import file.gzf`. A `.gzf` contains the

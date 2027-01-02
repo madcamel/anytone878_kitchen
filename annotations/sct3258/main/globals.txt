@@ -1,4 +1,4 @@
-# --- unsorted (tools/glob.py)
+# --- unsorted (tools/globs.py)
 0000 ambe_tx_frame          -      # 9 words, 1 byte each: 72-bit channel frame from the encoder
 0009 ambe_rx_frame          -      # 9 words, 1 byte each: 72-bit channel frame for the decoder
 0012 pcm8k_mic              -      # 160 samples, 8 kHz, encoder input

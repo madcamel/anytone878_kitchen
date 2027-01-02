@@ -14,10 +14,14 @@ step() { echo; echo "== $1"; }
 
 step "system packages"
 miss=()
-for c in python3 clang curl; do command -v $c >/dev/null || miss+=($c); done
+for c in python3 curl; do command -v $c >/dev/null || miss+=($c); done
+CC=${D878_CLANG:-$(command -v clang-14 || command -v clang)}
+[ -n "$CC" ] || miss+=(clang-14)
 [ -n "$RE" ] && for c in java unzip; do command -v $c >/dev/null || miss+=($c); done
 [ ${#miss[@]} = 0 ] || { echo "please install: ${miss[*]}  (java = a JDK, 21 or later)"; exit 1; }
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || { echo "python3 is older than 3.10"; exit 1; }
+"$CC" --version | grep -q 'version 14\.' ||
+	echo "warning: $CC isn't clang 14, so the builds won't match the pinned hashes: install clang-14 (or set D878_CLANG)"
 echo ok
 
 step "Python environment (.venv)"

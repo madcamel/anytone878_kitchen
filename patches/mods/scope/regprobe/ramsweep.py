@@ -17,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path[:0] = [str(Path(__file__).parent), str(ROOT / "tools")]
+import hcfg  # noqa: E402
 import probe as P  # noqa: E402
 import scope as S  # noqa: E402  (tools/scope.py)
 
@@ -25,7 +26,7 @@ def code():
     """ramsweep.c as position-independent bytes"""
     with tempfile.TemporaryDirectory() as d:
         o = os.path.join(d, "s.o")
-        subprocess.run(["clang", "--target=thumbv7em-none-eabi", "-mfloat-abi=soft", "-Os", "-ffreestanding", "-fno-pic", "-mno-movt",
+        subprocess.run([hcfg.clang(), "--target=thumbv7em-none-eabi", "-mfloat-abi=soft", "-Os", "-ffreestanding", "-fno-pic", "-mno-movt",
                         "-c", str(Path(__file__).with_suffix(".c")), "-o", o], check=True)
         subprocess.run(["llvm-objcopy", "-O", "binary", "-j", ".text", o, o + "b"], check=True)
         return open(o + "b", "rb").read()

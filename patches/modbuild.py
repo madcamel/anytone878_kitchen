@@ -144,7 +144,7 @@ def compile_mod(m, tmp, hw_aprs=False):
         m.prebuild(gen)
     for src in m.SOURCES:
         o = Path(tmp) / (m.NAME + "_" + Path(src).stem + ".o")
-        subprocess.run(["clang", *CFLAGS, "-I", str(MODS), "-I", str(gen), "-DMOD_RAM_SIZE=%du" % m.RAM,
+        subprocess.run([hcfg.clang(), *CFLAGS, "-I", str(MODS), "-I", str(gen), "-DMOD_RAM_SIZE=%du" % m.RAM,
                         "-DMOD_BOOT_RAM_SIZE=%du" % boot_len(m), "-DHW_APRS=%d" % hw_aprs, "-c", str(m.DIR / src), "-o", str(o)], check=True)
         objs.append(o)
     if len(objs) != 1:
@@ -191,7 +191,9 @@ def main():
                  % (bp, model, model))
     base = bp.read_bytes()
     if model in BASELINE_SHA:
-        assert sha(base) == BASELINE_SHA[model], "baseline mismatch (rebuild mkpatch_bandunlock.py + mkpatch_debug.py)"
+        if sha(base) != BASELINE_SHA[model]:
+            sys.exit("baseline mismatch: %s\nRun patches/mkpatch_bandunlock.py %s, then patches/mkpatch_debug.py %s.%s"
+                     % (bp, model, model, hcfg.clang_hint()))
     IMG_END = BASE + len(stock)
     RAM0 = M.sp
     assert len(base) == len(stock) and IMG_END <= AREA

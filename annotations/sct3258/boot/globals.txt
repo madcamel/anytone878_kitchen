@@ -1,4 +1,4 @@
-# --- unsorted (tools/glob.py)
+# --- unsorted (tools/globs.py)
 0000 x                      -
 0002 flash_addr             -      # 3 words, one byte each, high first: next flash byte address; flash_src_open sets 000100
 0006 spi_tx_buf             -      # command byte (3 = READ), then the 3 address bytes

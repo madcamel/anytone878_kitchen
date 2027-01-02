@@ -421,7 +421,7 @@ def main():
     assert img[o(P3_SITE):o(P3_SITE) + 4] == P3_ORIG, "p3 call site mismatch"
     with tempfile.TemporaryDirectory(prefix="dbgfast_", dir=hcfg.OUT) as tmp:
         obj = Path(tmp) / "dbg_fast.o"
-        subprocess.run(["clang", *modbuild.CFLAGS, "-c", str(FAST_SRC), "-o", str(obj)], check=True)
+        subprocess.run([hcfg.clang(), *modbuild.CFLAGS, "-c", str(FAST_SRC), "-o", str(obj)], check=True)
         ext = modbuild.firmware_symbols(model)
         ext["DBG_HOOK"] = (lo, True)
         blob, syms = elflink.link(obj.read_bytes(), flo, ext)

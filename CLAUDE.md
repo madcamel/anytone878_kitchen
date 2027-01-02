@@ -17,7 +17,7 @@ Run `scripts/setup.sh`, or `scripts/setup.sh --re` if the owner wants reverse en
 does only what's missing, so it's also the way to check or repair a setup; it ends with the self-test's
 ALL PASSED. What it can stop on:
 
-- **System packages** (python3 3.10+, clang, curl; for `--re` a JDK 21 and unzip): ask the owner before
+- **System packages** (python3 3.10+, clang-14, curl; for `--re` a JDK 21 and unzip): ask the owner before
   installing anything with sudo.
 - **Firmware:** downloaded from the distributor and checked by hash. If that fails, their site changed:
   look for V4.00 on the pages in `firmware/README.md`, or ask the owner for the vendor package (zip or
@@ -41,5 +41,5 @@ Then:
   check the frequency, the repeater offset and the channel mode.
 - Don't send keys or retune while the owner may be using the radio. RAM pokes are temporary;
   NAND writes are not.
-- Name what you learn as you go, also during mod work (`tools/ren.py`, `tools/glob.py`; rules in
+- Name what you learn as you go, also during mod work (`tools/ren.py`, `tools/globs.py`; rules in
   OVERVIEW). `annotations/` is shared with collaborators: commit it as you go.
