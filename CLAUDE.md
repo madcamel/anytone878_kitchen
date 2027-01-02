@@ -11,6 +11,33 @@ firmware. The human owner points you at it and asks for things.
 - Never commit firmware, builds or radio dumps (`firmware/`, `out/`, `work/` are git-ignored for
   that reason). The vendor firmware is copyrighted, and dumps hold personal data.
 
+## Which tool
+
+**Before writing any script, even a throwaway: check this table, then run `tools/find.py WORDS`** (it also finds the mods' test
+scripts, reusable functions, and work on other branches). If something almost fits, import or extend it. All tools: `tools/README.md`.
+
+| To... | Use |
+|---|---|
+| read or write radio RAM, call firmware, press keys, see the screen | `tools/radio.py peek/poke/call/key/screen` (takes names from `annotations/`) |
+| back up the radio's NAND | `tools/radio.py dump` |
+| build, then flash | `patches/modbuild.py`, `tools/flash.py` |
+| try something that may hang the radio; restart it | `tools/watchdog.py` (`Guarded()` in place of `Radio()`) |
+| understand a function; decompile it in full | `tools/trace.py`, `tools/decr.py` |
+| see who calls, reads or writes X | `tools/xrefs.py`; struct fields: `tools/ramref.py -r`; calls with constant arguments: `tools/callsweep.py` |
+| name a function or global, leave a note | `tools/ren.py` then `tools/names_snapshot.py`; `tools/globs.py`; `tools/note.py` |
+| do any of that on the DMR baseband firmware | `scripts/sct main trace ADDR` (any tool name) |
+| read or change baseband chip memory; run own code on it | `tools/sct_peek.py`; `tools/sct_run.py` |
+| measure what an RF chip register does | `tools/at1846_noise.py`, `tools/at1846_survey.py` |
+| record the radio's receive audio | `tools/aiscap.py` |
+| transmit from the HackRF (**owner's go-ahead**) | FM tones, DCS: `patches/mods/band220/probe/sig.py`; AIS: `tools/aistx.py` |
+| transmit audio from the radio (**owner's go-ahead**) | `tools/txaudio.py` |
+| receive or send DMR data; decode DMR off the air | `tools/dmrmodem.py`; `tools/dmrsniff.py` |
+| drive the scope mod and get a picture of its screen | `patches/mods/scope/scopeview.py` |
+| check everything | `scripts/selftest.sh` |
+
+In your own script: `radio.Radio()` has `peek`, `poke`, `call`, `key`, `mods`; `radio.sym(NAME)` resolves annotation names;
+`aiscap.Cap(r)` calls firmware by name and reaches the RF chip under its bus lock (`bus()`, `chip()`, `retune()`).
+
 ## Bootstrapping a fresh checkout
 
 Run `scripts/setup.sh`, or `scripts/setup.sh --re` if the owner wants reverse engineering (Ghidra). It

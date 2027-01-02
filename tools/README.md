@@ -6,6 +6,10 @@ Command-line tools for the radio and its firmware. Run them from the repo root, 
 **Day to day you need four:** `flash.py` (flash a build), `radio.py` (talk to the radio), `trace.py`
 (understand a function) and `ren.py` / `globs.py` (name what you found).
 
+**Looking for something?** `tools/find.py WORDS` searches these tools, the mods' own test scripts (`patches/mods/*/`) and the
+functions inside them, and names matches on other branches. `tools/find.py --list` shows every script. The selftest fails if a
+file in `tools/` isn't listed here.
+
 Marks: **TX** = can transmit, on the radio or a HackRF. **W** = writes to the radio's flash or saved settings.
 **R** = the radio reboots at the end.
 
@@ -23,6 +27,7 @@ channel, which every image built here has. The port is `/dev/ttyACM0`; set `D878
 | `txaudio.py` | transmit a WAV file or spoken text over USB, no audio cable | TX |
 | `kiss.py` | control the `tnc` mod: on/off, status, send and receive packets | TX |
 | `dmrmodem.py` | the radio as a DMR modem (`dmrmodem` mod): monitor, text messages, UDP, ping, network adapter | TX |
+| `watchdog.py` | restart the radio from the PC, set its clock; in scripts, `Guarded()` instead of `Radio()` makes a hung radio power cycle itself | R |
 | `selfflash.py` | back end of `flash.py`, plus developer commands; to flash, use `flash.py` | W R |
 
 ## Reverse engineering the main firmware
@@ -62,6 +67,9 @@ work on the DMR baseband chip's firmware: `scripts/sct main trace 0834`.
 | `nandmap.py` | NAND: block marks and the bad-block table | |
 | `sctprobe.py` | baseband chip (SCT3258): which digital modes its firmware accepts | R |
 | `sct_peek.py` | baseband chip: read, write and call into its memory (RAM only; a bad write can crash the chip) | |
+| `sct_run.py` | baseband chip: run our own code on it, in RAM only; `rehearse` needs no radio. Don't key the radio afterwards, restart it first | R |
+| `sct_compare.py` | baseband chip: check the emulator against the real chip, instruction by instruction | R |
+| `zsp400asm.py` | assembler for the baseband chip's processor (offline) | |
 | `sct_flash.py` | baseband chip: back up its flash, update its firmware, verify (radio in baseband update mode) | |
 | `sct_fwunpack.py` | unpack a baseband firmware update file (offline) | |
 
@@ -86,8 +94,12 @@ Decoders and test gear behind the mods. The AIS mod's own measurement scripts ar
 
 | File | What it is |
 |---|---|
+| `find.py` | finds tools and functions (see the top); `--check` is part of the selftest |
 | `hcfg.py` | shared paths, ports and firmware hashes, with the environment variables that override them |
 | `gh.py` | client for the Ghidra service |
 | `zsp400emu.py` | small emulator for the baseband chip's processor |
+| `sct_ram.s`, `zsp_crc16.s` | our code for the baseband chip, loaded by `sct_run.py` |
+| `sct_probe.s` | instruction tester used by `sct_compare.py` |
+| `zsp400_test.py` | tests of the emulator, run by `scripts/selftest.sh` |
 | `test_models.py` | D878UV / UVII checks, run by `scripts/selftest.sh` |
 | `ais_eq25k.json` | equalizer weights for `aisrx.py` and the `ais` mod |

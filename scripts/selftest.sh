@@ -92,6 +92,7 @@ uvii || echo "  skip  (no D878UVII firmware; only needed to build for that model
 
 echo "offline tools"
 check "everything cited is named (tools/check_names.py lists what isn't)" "$PY" "$ROOT/tools/check_names.py"
+check "every tool is documented and findable (tools/find.py --check lists what isn't)" "$PY" "$ROOT/tools/find.py" --check
 check "raminit: chanset option table -> Band width desc" sh -c \
 	"'$PY' '$ROOT/tools/raminit.py' 200006f0 1 2>/dev/null | grep -q '200006f0 \[ 0\] 080a9680'"
 check "radio.py --help" "$PY" "$ROOT/tools/radio.py" --help

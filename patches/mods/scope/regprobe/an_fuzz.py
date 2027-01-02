@@ -1,3 +1,4 @@
+"""an_fuzz.py DIR [N]: rank the register bits probe.py fuzz tried: settle within +-5 dB, contrast kept."""
 import os as _os, sys as _sys
 HERE = _os.path.dirname(_os.path.abspath(__file__))
 _sys.path[:0] = [HERE, _os.path.join(HERE, "..", "..", "..", "..", "tools")]
